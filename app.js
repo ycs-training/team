@@ -209,8 +209,11 @@
     view.appendChild(el('div', { 'class': 'card' }, [
       el('div', { text: 'المهام اللي خلصت: ' + done + ' من ' + d.tasks.length }),
       el('div', { text: 'أسئلة مستنية: ' + open.length }),
+      el('div', { text: 'اقتراحات مستنية: ' + (d.suggestions || []).length }),
       el('div', { text: 'مهام متأخرة: ' + (lateList.length ? lateList.map(function (t) { return t.title; }).join('، ') : 'مفيش') })
     ]));
+
+    suggestionsBox(view);
 
     view.appendChild(el('h2', { text: 'أسئلة من مساعد العمليات' }));
     if (!open.length) view.appendChild(el('div', { 'class': 'empty', text: 'مفيش حاجة مستنياك' }));
@@ -256,11 +259,13 @@
         { id: 'T3', title: 'مثال: فكري الطلبة بالسيشن', approved_text: 'نص تذكير للتجربة.', due: today, status: 'open' }
       ],
       questions: [{ id: 'Q1', question: 'مثال: عميل طالب ميعاد تاني، أقوله إيه؟', asked_at: now, answer: '' }],
-      replies: [{ id: 'R1', title: 'مثال: رد الانتظار', text: 'نص رد الانتظار للتجربة.' }]
+      replies: [{ id: 'R1', title: 'مثال: رد الانتظار', text: 'نص رد الانتظار للتجربة.' }],
+      suggestions: [{ id: 'S1', kind: 'task', title: 'مثال: ابعتي تذكير للطلبة', text: 'نص التذكير المقترح للتجربة.', due: today },
+        { id: 'S2', kind: 'reply', title: 'مثال: رد على سؤال المواعيد', text: 'نص رد مقترح للتجربة.' }]
     };
     var s = demoStore;
     var find = function (list) { return list.filter(function (x) { return x.id === data.id; })[0]; };
-    var needs = action === 'addTask' ? data.title : (action === 'ask' || action === 'answer') ? data.text : 'x';
+    var needs = (action === 'addTask' || action === 'approve') ? data.title : (action === 'ask' || action === 'answer') ? data.text : 'x';
     if (!String(needs || '').trim()) return { ok: false, error: 'empty' };
     if (action === 'done') { var t = find(s.tasks); t.status = 'done'; t.done_at = now; }
     if (action === 'ask') s.questions.push({ id: 'Q' + (s.questions.length + 1), question: data.text.trim(), asked_at: now, answer: '' });
@@ -270,7 +275,36 @@
     }
     if (action === 'addTask') s.tasks.push({ id: 'T' + (s.tasks.length + 1), title: data.title.trim(), approved_text: data.approved.trim(), due: data.due, status: 'open' });
     if (action === 'cancelTask') s.tasks = s.tasks.filter(function (x) { return x.id !== data.id; });
-    return { ok: true, role: state.code, today: today, tasks: s.tasks, questions: s.questions, replies: s.replies };
+    if (action === 'approve' || action === 'reject') {
+      var idea = find(s.suggestions);
+      if (action === 'approve' && idea.kind === 'reply') s.replies.push({ id: 'R' + (s.replies.length + 1), title: data.title.trim(), text: data.text.trim() });
+      else if (action === 'approve') s.tasks.push({ id: 'T' + (s.tasks.length + 1), title: data.title.trim(), approved_text: data.text.trim(), due: idea.due, status: 'open' });
+      s.suggestions = s.suggestions.filter(function (x) { return x.id !== data.id; });
+    }
+    var out = { ok: true, role: state.code, today: today, tasks: s.tasks, questions: s.questions, replies: s.replies };
+    if (state.code === 'owner') out.suggestions = s.suggestions;
+    return out;
+  }
+
+  /* Suggestions reach the assistant only after the owner approves them. */
+  function suggestionsBox(view) {
+    var ideas = state.data.suggestions || [];
+    view.appendChild(el('h2', { text: 'اقتراحات المساعد الذكي' }));
+    if (!ideas.length) view.appendChild(el('div', { 'class': 'empty', text: 'مفيش اقتراحات دلوقتي' }));
+    ideas.forEach(function (s) {
+      var title = el('input', { 'aria-label': 'العنوان' });
+      var text = el('textarea', { 'aria-label': 'النص' });
+      title.value = s.title;
+      text.value = s.text || '';
+      view.appendChild(el('div', { 'class': 'card' }, [
+        el('div', { 'class': 'meta', text: s.kind === 'reply' ? 'رد جديد مقترح' : 'مهمة مقترحة' + (s.due ? '، ميعادها ' + s.due : '') }),
+        title, text,
+        el('div', { 'class': 'row' }, [
+          btn('موافق', 'main', function () { send('approve', { id: s.id, title: title.value, text: text.value }, s.kind === 'reply' ? 'الرد اتحفظ' : 'المهمة اتبعتت'); }),
+          btn('ارفض', '', function () { send('reject', { id: s.id }, 'اترفض'); })
+        ])
+      ]));
+    });
   }
 
   if (!DEMO) {
