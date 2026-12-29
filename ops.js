@@ -40,7 +40,30 @@ window.YCSOps = function (a) {
 
   /* ---------- forms (assistant) ---------- */
 
+  /* The owner corrects a payment that is already approved. */
+  function fixForm(view) {
+    var f = state.form, d = state.data, p = d.payments.filter(function (x) { return x.id === f.paymentId; })[0], lead = leadOf(p.lead_id);
+    var card = el('div', { 'class': 'card' }), add = function (node) { card.appendChild(node); return node; };
+    var amount = input({ inputmode: 'decimal', dir: 'ltr', autocomplete: 'off' }, p.amount), method = select(d.lists.methods[lead.market], p.method), day = input({ type: 'date', max: d.today }, p.paid_on), why = area('');
+    var waiting = d.tasks.some(function (t) { return t.payment_id === p.id && t.status === 'open'; });
+    var message = area(d.fixText[lead.market].replace('{name}', lead.name.split(' ')[0]));
+    view.appendChild(el('h2', { text: 'تصحيح دفعة: ' + lead.name }));
+    add(line('المسجل دلوقتي', money(p.amount, p.currency))); add(line('الإيصال', ltr(p.receipt_no)));
+    add(field('المبلغ الصح (' + (lead.market === 'SA' ? 'ريال' : 'جنيه') + ')', amount)); add(field('طريقة الدفع', method)); add(field('تاريخ الدفع', day)); add(field('سبب التصحيح', why));
+    if (waiting) add(el('div', { 'class': 'meta', text: 'الإيصال لسه ما اتبعتش للعميل، فهيتبعت له المتصحح على طول.' }));
+    else add(field('الرسالة اللي هتتبعت للعميل مع الإيصال المتصحح', message));
+    add(el('div', { 'class': 'warn', text: 'الإيصال بيفضل بنفس رقمه، والتصحيح والسبب بيتسجلوا.' }));
+    add(el('div', { 'class': 'row' }, [
+      btn('احفظ التصحيح', 'main', function () {
+        send('fixPayment', { id: p.id, amount: amount.value, method: method.value, paid_on: day.value, note: why.value, message: message.value }, 'الدفعة اتصححت', function () { state.form = null; });
+      }),
+      btn('رجوع', '', function () { state.form = null; a.render(); })
+    ]));
+    view.appendChild(card);
+  }
+
   function formView(view) {
+    if (state.form.kind === 'fixPayment') return fixForm(view);
     if (!KINDS[state.form.kind]) return batches.formView(view);
     var f = state.form, old = f.old || {}, d = state.data, today = d.today;
     var lead = f.leadId ? leadOf(f.leadId) : null;
@@ -107,7 +130,7 @@ window.YCSOps = function (a) {
     }
 
     card.appendChild(el('div', { 'class': 'row' }, [
-      btn(f.kind === 'payment' ? 'ابعت للمدير' : 'سجّل', 'main', function () {
+      btn(f.kind === 'payment' ? 'ابعت للـ CEO' : 'سجّل', 'main', function () {
         Promise.resolve(get()).then(function (values) {
           values.kind = f.kind; values.leadId = f.leadId || ''; values.replaces = f.replaces || '';
           send('submit', values, f.kind === 'payment' ? 'اتبعت، مستني موافقة رئيس مجلس الإدارة' : 'اتسجل', function () { state.form = null; });
@@ -212,7 +235,12 @@ window.YCSOps = function (a) {
       if (reg || l.opt_out !== 'Yes') row.appendChild(btn('رسالة جاهزة', '', function () { open({ kind: 'message', leadId: l.id }); }));
       if (reg) row.appendChild(btn('عايز ينسحب', '', function () { open({ kind: 'withdraw', leadId: l.id }); }));
     }
-    paid.forEach(function (p) { row.appendChild(receiptButton(p.id, 'إيصال ' + p.amount)); });
+    paid.forEach(function (p) {
+      row.appendChild(receiptButton(p.id, 'إيصال ' + p.amount));
+      var back = d.registrations.some(function (r) { return r.id === p.registration_id && r.status === 'Refunded'; });
+      if (owner && !back) row.appendChild(btn(paid.length > 1 ? 'صحح دفعة ' + p.amount : 'صحح الدفعة', '', function () { open({ kind: 'fixPayment', paymentId: p.id }); }));
+      if (owner && p.fix_note) card.appendChild(el('div', { 'class': 'meta', text: 'دفعة ' + p.amount + ' اتصححت، ' + p.fix_note.split('\n').pop() }));
+    });
     if (row.childNodes.length) card.appendChild(row);
     return card;
   }

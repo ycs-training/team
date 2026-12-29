@@ -195,7 +195,7 @@ window.YCSBatches = function (a, ui) {
         states[x.id] = select(kinds.map(function (k) { return [k, SEEN[k]]; }), old[s.id + '|' + x.id] || 'present');
         add(field(nameOf(x), states[x.id]));
       });
-      return end('ابعت للمدير', function () {
+      return end('ابعت للـ CEO', function () {
         var out = {};
         Object.keys(states).forEach(function (k) { out[k] = states[k].value; });
         submit({ kind: 'session', sessionId: s.id, states: out }, f);
@@ -211,7 +211,7 @@ window.YCSBatches = function (a, ui) {
         boxes[x.id] = c.box; files[x.id] = pick; add(c.node); add(pick);
       });
       add(meta('الملف اختياري، ولو اخترته هيتحفظ في فولدر الباتش.'));
-      return end('ابعت للمدير', function () {
+      return end('ابعت للـ CEO', function () {
         var ids = Object.keys(boxes).filter(function (k) { return boxes[k].checked; });
         upload(ids.filter(function (k) { return files[k].files[0]; }).map(function (k) { return { input: files[k], studentId: k, sessionId: s.id }; }), function () {
           submit({ kind: 'homework', sessionId: s.id, ids: ids }, f);
@@ -222,13 +222,13 @@ window.YCSBatches = function (a, ui) {
       title('تسجيل سيشن ' + s.no);
       var link = input({ type: 'url', dir: 'ltr', placeholder: 'https://' }, s.recording);
       add(field('لينك التسجيل على Google Drive', link)); add(meta('التطبيق هيجهز رسالة الجروب ورسالة لكل واحد غاب.'));
-      return end('ابعت للمدير', function () { submit({ kind: 'recording', sessionId: s.id, link: link.value }, f); });
+      return end('ابعت للـ CEO', function () { submit({ kind: 'recording', sessionId: s.id, link: link.value }, f); });
     }
     if (f.kind === 'project') {
       title('مشروع تخرج: ' + nameOf(st));
       var note = area('', 'ملاحظة'), work = el('input', { type: 'file' });
       add(meta('رئيس مجلس الإدارة هيشوف المشروع ويقرر: اتقبل، أو محتاج تعديل.')); add(field('ملف المشروع، هيتحفظ في فولدر الباتش', work)); add(field('ملاحظة (لو فيه)', note));
-      return end('ابعت للمدير', function () {
+      return end('ابعت للـ CEO', function () {
         upload(work.files[0] ? [{ input: work, studentId: st.id }] : [], function () { submit({ kind: 'project', studentId: st.id, note: note.value }, f); });
       });
     }
@@ -236,7 +236,7 @@ window.YCSBatches = function (a, ui) {
       var lead = one(d().leads, f.leadId), why = area('', 'السبب');
       title('عايز ينسحب: ' + lead.name);
       add(meta('من غير أي وعد للعميل. رئيس مجلس الإدارة هو اللي بيقرر، والرد هيظهر في المهام.')); add(field('قال إيه', why));
-      return end('ابعت للمدير', function () { submit({ kind: 'withdraw', leadId: lead.id, note: why.value }, f); });
+      return end('ابعت للـ CEO', function () { submit({ kind: 'withdraw', leadId: lead.id, note: why.value }, f); });
     }
     if (f.kind === 'message') return messageForm(f, b, card, title, add, end);
 
@@ -306,7 +306,7 @@ window.YCSBatches = function (a, ui) {
     };
     key.addEventListener('change', load);
     add(field('الرسالة', key)); add(field('النص', text)); add(meta('لو فيه خانة بين { } اكتب مكانها قبل ما تبعت.'));
-    end('ابعت للمدير', function () { submit({ kind: 'message', key: key.value, leadId: f.leadId || '', batchId: f.batchId || '', text: text.value }, f); });
+    end('ابعت للـ CEO', function () { submit({ kind: 'message', key: key.value, leadId: f.leadId || '', batchId: f.batchId || '', text: text.value }, f); });
   }
 
   /* ---------- owner: approval cards and due messages ---------- */
