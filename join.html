@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0A1F44">
+<title>YCS - Training | التسجيل</title>
+<link rel="icon" href="icon-192.png">
+<style>
+@font-face{font-family:'Cairo';src:url('Cairo-Variable.ttf');font-weight:200 1000;font-display:swap}
+*{box-sizing:border-box}
+html,body{margin:0;background:#0A1F44;color:#FFFFFF;font:16px/1.6 Arial,sans-serif}
+body{max-width:520px;margin:0 auto;padding:0 16px 40px;min-height:100vh}
+header{display:flex;align-items:center;gap:10px;padding:calc(14px + env(safe-area-inset-top)) 0 12px;border-bottom:1px solid #D8C08A;font-family:'Cairo',Arial,sans-serif;font-weight:700}
+header img{width:52px;height:52px}
+h1{font:700 22px/1.5 'Cairo',Arial,sans-serif;color:#D8C08A;margin:18px 0 4px}
+p{margin:0 0 12px}
+form,.done{background:#F4EBD6;color:#0A1F44;border-radius:14px;padding:14px}
+label{display:block;font-size:15px;margin-top:12px}
+#contact label:first-child{margin-top:0}
+input,select,textarea{width:100%;font:16px Arial,sans-serif;border:1px solid #9AA3B8;border-radius:10px;padding:11px;background:#FFFFFF;color:#0A1F44;margin-top:6px}
+textarea{min-height:76px;resize:vertical}
+button{width:100%;margin-top:16px;min-height:48px;border:0;border-radius:10px;background:#0A1F44;color:#FFFFFF;font:700 17px 'Cairo',Arial,sans-serif;cursor:pointer}
+button:disabled{opacity:.6}
+#error{color:#9C3A15;font-weight:700;margin:12px 0 0}
+#error:empty{display:none}
+.small{font-size:13px;color:#4A5570;margin:12px 0 0}
+.trial{background:#D8C08A;color:#0A1F44;border-radius:10px;padding:8px 12px;margin-top:12px;text-align:center}
+.trap{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt="YCS - Training"><span dir="ltr">YCS - Training</span></header>
+<div class="trial" id="trial" hidden>نسخة تجريبية: ما تكتبش بيانات حقيقية</div>
+<h1 data-t="title"></h1>
+<p data-t="intro"></p>
+<form id="form" novalidate>
+  <div id="contact">
+    <label for="market" data-t="market"></label>
+    <select id="market"><option value="EG">مصر</option><option value="SA">السعودية</option></select>
+    <label for="phone" data-t="phone"></label>
+    <input id="phone" type="tel" dir="ltr" autocomplete="tel">
+  </div>
+  <label for="name" data-t="name"></label>
+  <input id="name" dir="ltr" autocomplete="name" maxlength="60">
+  <label for="course" data-t="course"></label>
+  <select id="course"><option value="">...</option><option>Commercial Excel</option><option>Excel to Advanced</option><option>Data Analysis</option><option>Finance &amp; Accounting Bootcamp</option></select>
+  <label for="format" data-t="format"></label>
+  <select id="format"><option value="Group">Group (جماعي)</option><option value="Private">Private (فردي)</option></select>
+  <div id="where">
+    <label for="delivery" data-t="delivery"></label>
+    <select id="delivery"><option value="Online">أونلاين</option><option value="Offline">أوفلاين</option></select>
+  </div>
+  <div id="from">
+    <label for="source" data-t="source"></label>
+    <select id="source"><option>Facebook</option><option>Instagram</option><option>LinkedIn</option><option value="WhatsApp Business">WhatsApp</option><option value="Referral">ترشيح من حد أعرفه</option><option value="Other">غير كده</option></select>
+  </div>
+  <label for="note" data-t="note"></label>
+  <textarea id="note" maxlength="300"></textarea>
+  <div class="trap" aria-hidden="true"><label for="website">Website</label><input id="website" tabindex="-1" autocomplete="off"></div>
+  <p id="error" role="alert"></p>
+  <button id="go" data-t="send"></button>
+  <p class="small" data-t="privacy"></p>
+</form>
+<div class="done" id="done" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="join.js?v=5"></script>
+</body>
+</html>

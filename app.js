@@ -10,7 +10,7 @@
   var who = document.getElementById('who');
   var msg = document.getElementById('msg');
 
-  var state = { code: '', data: null, tab: '', busy: false, open: {} };
+  var state = { code: '', data: null, tab: '', busy: false, open: {}, form: null, search: '', dirty: false };
   var msgTimer;
 
   function el(tag, props, kids) {
@@ -31,13 +31,28 @@
   }
 
   function call(action, data) {
-    if (DEMO) return Promise.resolve(demo(action, data || {}));
+    /* The local preview runs the same server code with made-up data. */
+    if (DEMO) return new Promise(function (ok) { ok(window.YCS_LOCAL(state.code, action, data || {})); });
     /* A plain text body keeps this a simple request, which Apps Script accepts. */
     return fetch(API, { method: 'POST', body: JSON.stringify({ code: state.code, action: action, data: data || {} }) })
       .then(function (r) { return r.json(); });
   }
 
-  function send(action, data, done) {
+  var ERRORS = {
+    empty: 'فيه خانة ناقصة', phone: 'رقم الموبايل مش مظبوط', dup: 'العميل ده متسجل قبل كده باسم: ', pending: 'فيه حاجة للعميل ده مستنية موافقة المدير',
+    course: 'اختار الكورس الأول', date: 'التاريخ مش مظبوط', english: 'اكتب الاسم بالإنجليزي', image: 'الصورة كبيرة، جرب صورة تانية',
+    amount: 'المبلغ مش مظبوط. المتوقع: ', paidup: 'العميل ده دافع المبلغ كامل', price: 'اكتب سعر الكورس الأول', note: 'اكتب السبب الأول',
+    state: 'مش متاح للحالة دي', blank: 'فيه خانة بين { } لسه فاضية، املاها أو امسحها', choose: 'اختار قرارك الأول', order: 'لازم اللي قبلها يتسجل الأول',
+    count: 'عدد السيشنز لازم يكون ', match: 'الكورس أو النوع مش زي المجموعة، أو المجموعة الفردية فيها طالب', dupstudent: 'الطالب ده في مجموعة فعلا', nobody: 'مفيش حد مختار أو جاهز',
+    notext: 'مفيش نص معتمد للحالة دي، حدد ميعاد تاني', file: 'الملف كبير أو نوعه مش مدعوم', folder: 'فولدر الباتشات لسه مش متوصل، بلّغ المدير', link: 'اللينك لازم يبدأ بـ https', norefund: 'السيشن التانية بدأت، فمفيش استرداد حسب القاعدة', gone: 'دي اتعملت قبل كده، دوس تحديث'
+  };
+
+  function errorText(out) {
+    if (out.error === 'amount' && !out.info) return 'المبلغ مش مظبوط';
+    return ERRORS[out.error] ? ERRORS[out.error] + (out.info || '') : 'حصلت مشكلة، جرب تاني';
+  }
+
+  function send(action, data, done, after) {
     if (state.busy) return;
     state.busy = true;
     say('لحظة...');
@@ -45,14 +60,16 @@
       state.busy = false;
       if (!out.ok) {
         if (out.error === 'code') return logout('الكود مش مظبوط');
-        return say(out.error === 'empty' ? 'اكتب الكلام الأول' : 'حصلت مشكلة، جرب تاني');
+        return say(errorText(out));
       }
       state.data = out;
       msg.textContent = '';
       if (done) say(done);
       if (!state.tab) state.tab = out.role === 'owner' ? 'wait' : 'tasks';
       state.open = {};
+      if (after) after();
       render();
+      if (out.role === 'owner') ops.fileAll();
     }).catch(function () {
       state.busy = false;
       say('مفيش اتصال، جرب تاني');
@@ -60,7 +77,7 @@
   }
 
   function logout(text) {
-    state.code = ''; state.data = null; state.tab = '';
+    state.code = ''; state.data = null; state.tab = ''; state.form = null; state.search = ''; state.batch = '';
     try { localStorage.removeItem(KEY); } catch (e) {}
     render();
     if (text) say(text);
@@ -92,23 +109,28 @@
   }
 
   function render() {
+    state.dirty = false;
     if (!state.data) return login();
     var d = state.data;
     var owner = d.role === 'owner';
     who.textContent = owner ? 'المدير' : 'مساعد العمليات';
 
     var tabs = owner
-      ? [['wait', 'مستني ردك'], ['tasks', 'المهام'], ['replies', 'الردود']]
-      : [['tasks', 'المهام'], ['questions', 'أسئلتي'], ['replies', 'الردود']];
+      ? [['wait', 'مستني ردك'], ['customers', 'العملاء'], ['batches', 'المجموعات'], ['tasks', 'المهام'], ['replies', 'الردود']]
+      : [['tasks', 'المهام'], ['customers', 'العملاء'], ['batches', 'المجموعات'], ['questions', 'أسئلتي'], ['replies', 'الردود']];
     nav.hidden = false;
     nav.replaceChildren.apply(nav, tabs.map(function (t) {
-      var b = btn(t[1], 'tab', function () { state.tab = t[0]; render(); });
+      var b = btn(t[1], 'tab', function () { state.tab = t[0]; state.form = null; state.batch = ''; render(); window.scrollTo(0, 0); });
       if (state.tab === t[0]) b.setAttribute('aria-current', 'page');
       return b;
     }));
 
     var view = el('div');
-    if (state.tab === 'tasks') tasksView(view, owner);
+    if (d.trial) view.appendChild(el('div', { 'class': 'demo', text: 'نسخة تجريبية: بيانات وهمية بس، ممنوع بيانات عميل حقيقي' }));
+    if (state.form) ops.formView(view);
+    else if (state.tab === 'customers') ops.customersView(view, owner);
+    else if (state.tab === 'batches') ops.batches.view(view, owner);
+    else if (state.tab === 'tasks') tasksView(view, owner);
     else if (state.tab === 'questions') questionsView(view);
     else if (state.tab === 'wait') waitView(view);
     else repliesView(view);
@@ -131,6 +153,7 @@
   function tasksView(view, owner) {
     var tasks = state.data.tasks;
     view.appendChild(el('h2', { text: owner ? 'المهام' : 'مهام النهاردة' }));
+    if (!owner) ops.batches.todo(view);
     if (!tasks.length) view.appendChild(el('div', { 'class': 'empty', text: 'مفيش مهام دلوقتي' }));
     tasks.forEach(function (t) {
       var card = el('div', { 'class': 'card' }, [
@@ -141,8 +164,11 @@
       if (t.approved_text && !isDone(t)) card.appendChild(el('div', { 'class': 'text', text: t.approved_text }));
       if (!owner && !isDone(t)) {
         var row = el('div', { 'class': 'row' });
-        if (t.approved_text) row.appendChild(btn('انسخ', 'main', function () { copy(t.approved_text); }));
-        row.appendChild(btn('خلصت', '', function () { send('done', { id: t.id }, 'اتسجلت'); }));
+        if (t.phone) row.appendChild(btn('افتح واتساب', 'main', function () { ops.wa(t.phone, t.approved_text); }));
+        if (t.payment_id) row.appendChild(ops.receiptButton(t.payment_id));
+        if (t.cert_id) row.appendChild(ops.batches.certButton(t.cert_id));
+        if (t.approved_text) row.appendChild(btn('انسخ', t.phone ? '' : 'main', function () { copy(t.approved_text); }));
+        row.appendChild(btn(t.phone || t.step === 'group' ? 'بعتها' : 'خلصت', '', function () { send('done', { id: t.id }, 'اتسجلت'); }));
         row.appendChild(btn('عندي سؤال', '', function () { state.open[t.id] = true; render(); }));
         card.appendChild(row);
         if (state.open[t.id]) card.appendChild(askBox(t.id));
@@ -208,12 +234,13 @@
     view.appendChild(el('h2', { text: 'ملخص النهاردة' }));
     view.appendChild(el('div', { 'class': 'card' }, [
       el('div', { text: 'المهام اللي خلصت: ' + done + ' من ' + d.tasks.length }),
+      ops.moneyToday(),
       el('div', { text: 'أسئلة مستنية: ' + open.length }),
       el('div', { text: 'اقتراحات مستنية: ' + (d.suggestions || []).length }),
       el('div', { text: 'مهام متأخرة: ' + (lateList.length ? lateList.map(function (t) { return t.title; }).join('، ') : 'مفيش') })
     ]));
 
-    suggestionsBox(view);
+    ops.approvals(view);
 
     view.appendChild(el('h2', { text: 'أسئلة من مساعد العمليات' }));
     if (!open.length) view.appendChild(el('div', { 'class': 'empty', text: 'مفيش حاجة مستنياك' }));
@@ -230,6 +257,7 @@
         })])
       ]));
     });
+    suggestionsBox(view);
   }
 
   function repliesView(view) {
@@ -243,47 +271,6 @@
         el('div', { 'class': 'row' }, [btn('انسخ', 'main', function () { copy(r.text); })])
       ]));
     });
-  }
-
-  /* Demo data, used only when no Google address is set. */
-  var demoStore;
-  function demo(action, data) {
-    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
-    var d = new Date();
-    var today = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-    var now = today + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-    if (!demoStore) demoStore = {
-      tasks: [
-        { id: 'T1', title: 'مثال: ردي على استفسارات WhatsApp', approved_text: 'هنا بيظهر نص الرد المعتمد زي ما هو.', due: today, status: 'open' },
-        { id: 'T2', title: 'مثال: انشري البوست المعتمد', approved_text: '', due: today, status: 'open' },
-        { id: 'T3', title: 'مثال: فكري الطلبة بالسيشن', approved_text: 'نص تذكير للتجربة.', due: today, status: 'open' }
-      ],
-      questions: [{ id: 'Q1', question: 'مثال: عميل طالب ميعاد تاني، أقوله إيه؟', asked_at: now, answer: '' }],
-      replies: [{ id: 'R1', title: 'مثال: رد الانتظار', text: 'نص رد الانتظار للتجربة.' }],
-      suggestions: [{ id: 'S1', kind: 'task', title: 'مثال: ابعتي تذكير للطلبة', text: 'نص التذكير المقترح للتجربة.', due: today },
-        { id: 'S2', kind: 'reply', title: 'مثال: رد على سؤال المواعيد', text: 'نص رد مقترح للتجربة.' }]
-    };
-    var s = demoStore;
-    var find = function (list) { return list.filter(function (x) { return x.id === data.id; })[0]; };
-    var needs = (action === 'addTask' || action === 'approve') ? data.title : (action === 'ask' || action === 'answer') ? data.text : 'x';
-    if (!String(needs || '').trim()) return { ok: false, error: 'empty' };
-    if (action === 'done') { var t = find(s.tasks); t.status = 'done'; t.done_at = now; }
-    if (action === 'ask') s.questions.push({ id: 'Q' + (s.questions.length + 1), question: data.text.trim(), asked_at: now, answer: '' });
-    if (action === 'answer') {
-      var q = find(s.questions); q.answer = data.text.trim();
-      if (data.save) s.replies.push({ id: 'R' + (s.replies.length + 1), title: q.question, text: q.answer });
-    }
-    if (action === 'addTask') s.tasks.push({ id: 'T' + (s.tasks.length + 1), title: data.title.trim(), approved_text: data.approved.trim(), due: data.due, status: 'open' });
-    if (action === 'cancelTask') s.tasks = s.tasks.filter(function (x) { return x.id !== data.id; });
-    if (action === 'approve' || action === 'reject') {
-      var idea = find(s.suggestions);
-      if (action === 'approve' && idea.kind === 'reply') s.replies.push({ id: 'R' + (s.replies.length + 1), title: data.title.trim(), text: data.text.trim() });
-      else if (action === 'approve') s.tasks.push({ id: 'T' + (s.tasks.length + 1), title: data.title.trim(), approved_text: data.text.trim(), due: idea.due, status: 'open' });
-      s.suggestions = s.suggestions.filter(function (x) { return x.id !== data.id; });
-    }
-    var out = { ok: true, role: state.code, today: today, tasks: s.tasks, questions: s.questions, replies: s.replies };
-    if (state.code === 'owner') out.suggestions = s.suggestions;
-    return out;
   }
 
   /* Suggestions reach the assistant only after the owner approves them. */
@@ -307,6 +294,9 @@
     });
   }
 
+  var ops = window.YCSOps({ el: el, btn: btn, say: say, send: send, call: call, copy: copy, error: errorText, state: state, render: render });
+  app.addEventListener('input', function () { state.dirty = true; });
+
   if (!DEMO) {
     try { state.code = localStorage.getItem(KEY) || ''; } catch (e) {}
   }
@@ -315,6 +305,6 @@
 
   document.addEventListener('visibilitychange', function () {
     var typing = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
-    if (document.visibilityState === 'visible' && state.data && !typing) send('load');
+    if (document.visibilityState === 'visible' && state.data && !typing && !state.dirty && !state.form) send('load');
   });
 })();

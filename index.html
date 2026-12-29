@@ -32,13 +32,20 @@ button.main{background:#0A1F44;color:#FFFFFF}
 button.gold{border-color:#D8C08A;color:#D8C08A}
 button.fill{background:#D8C08A;border-color:#D8C08A;color:#0A1F44;width:100%}
 button:disabled{opacity:.55}
-input,textarea{width:100%;font:16px Arial,sans-serif;border:1px solid #9AA3B8;border-radius:10px;padding:10px;background:#FFFFFF;color:#0A1F44;margin-top:6px}
-textarea{min-height:84px;resize:vertical}
+input,textarea,select{width:100%;font:16px Arial,sans-serif;border:1px solid #9AA3B8;border-radius:10px;padding:10px;background:#FFFFFF;color:#0A1F44;margin-top:6px}
+input[type=date]{-webkit-appearance:none;appearance:none;min-height:44px}
+.card a{color:#0A1F44;font-weight:700;display:inline-block;padding:10px 0}
+[hidden]{display:none!important}
+.card img,dialog img{width:100%;border-radius:10px;margin-top:8px}
+.warn{background:#FFFFFF;border-inline-start:4px solid #B4532A;border-radius:6px;padding:6px 10px;margin-top:8px;font-size:14px}
+dialog{border:0;border-radius:14px;padding:12px;width:min(94vw,540px);max-height:92vh;overflow:auto;background:#F4EBD6}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+textarea{field-sizing:content;max-height:50vh;min-height:84px;resize:vertical}
 label{display:block;font-size:14px;margin-top:8px}
 label.check{display:flex;gap:8px;align-items:center}
 label.check input{width:22px;height:22px;margin:0}
-nav{position:fixed;bottom:0;left:0;right:0;background:#0A1F44;border-top:1px solid #D8C08A;display:flex;justify-content:center;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
-.tab{flex:1;max-width:180px;border:0;color:#D8C08A;background:transparent}
+nav{position:fixed;bottom:0;left:0;right:0;background:#0A1F44;border-top:1px solid #D8C08A;display:flex;justify-content:center;gap:2px;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+.tab{flex:1;max-width:180px;border:0;color:#D8C08A;background:transparent;padding:9px 2px;font-size:13px;white-space:nowrap}
 .tab[aria-current="page"]{background:#D8C08A;color:#0A1F44}
 .empty{color:#D8C08A;text-align:center;padding:24px 0}
 #msg{position:fixed;left:14px;right:14px;bottom:80px;max-width:532px;margin:0 auto;background:#FFFFFF;color:#0A1F44;border:1px solid #D8C08A;border-radius:10px;padding:10px;text-align:center}
@@ -57,6 +64,9 @@ nav{position:fixed;bottom:0;left:0;right:0;background:#0A1F44;border-top:1px sol
 <div id="msg" role="status" aria-live="polite"></div>
 <nav id="nav" hidden></nav>
 <script src="config.js"></script>
-<script src="app.js?v=2"></script>
+<script src="receipt.js?v=5"></script>
+<script src="batches.js?v=5"></script>
+<script src="ops.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
