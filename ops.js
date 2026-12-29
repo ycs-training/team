@@ -110,7 +110,7 @@ window.YCSOps = function (a) {
       btn(f.kind === 'payment' ? 'ابعت للمدير' : 'سجّل', 'main', function () {
         Promise.resolve(get()).then(function (values) {
           values.kind = f.kind; values.leadId = f.leadId || ''; values.replaces = f.replaces || '';
-          send('submit', values, f.kind === 'payment' ? 'اتبعت، مستني موافقة المدير' : 'اتسجل', function () { state.form = null; });
+          send('submit', values, f.kind === 'payment' ? 'اتبعت، مستني موافقة رئيس مجلس الإدارة' : 'اتسجل', function () { state.form = null; });
         }).catch(function () { say('الصورة مش راضية تفتح، جرب صورة تانية'); });
       }),
       btn('رجوع', '', function () { state.form = null; a.render(); })
@@ -156,7 +156,7 @@ window.YCSOps = function (a) {
       var waiting = d.requests.filter(function (r) { return r.status === 'new' && r.kind !== 'signup'; });
       batches.signups(view);
       followUps(view);
-      if (mine.length) view.appendChild(el('h2', { text: 'رجعت من المدير' }));
+      if (mine.length) view.appendChild(el('h2', { text: 'رجعت من رئيس مجلس الإدارة' }));
       mine.forEach(function (r) {
         view.appendChild(el('div', { 'class': 'card' }, [
           el('div', { 'class': 'title', text: titleOf(r) }),
@@ -168,7 +168,7 @@ window.YCSOps = function (a) {
           ])
         ]));
       });
-      if (waiting.length) view.appendChild(el('h2', { text: 'مستنية موافقة المدير' }));
+      if (waiting.length) view.appendChild(el('h2', { text: 'مستنية موافقة رئيس مجلس الإدارة' }));
       waiting.forEach(function (r) {
         view.appendChild(el('div', { 'class': 'card' }, [
           el('div', { 'class': 'title', text: titleOf(r) }),
@@ -205,7 +205,7 @@ window.YCSOps = function (a) {
       now ? line('الباقي عليه', money(now.remaining, now.currency)) : null
     ]);
     var row = el('div', { 'class': 'row' });
-    if (busy) card.appendChild(el('div', { 'class': 'meta', text: busy.kind === 'signup' ? 'سجّل من اللينك، راجع طلبه فوق' : 'فيه حاجة ليه مستنية موافقة المدير' }));
+    if (busy) card.appendChild(el('div', { 'class': 'meta', text: busy.kind === 'signup' ? 'سجّل من اللينك، راجع طلبه فوق' : 'فيه حاجة ليه مستنية موافقة الـ CEO' }));
     else if (!owner) {
       if (l.stage !== 'Registered' || !reg) row.appendChild(btn('العميل رد', 'main', function () { open({ kind: 'contact', leadId: l.id }); }));
       if (l.stage !== 'Lost' && (!now || Number(now.remaining) > 0)) row.appendChild(btn('دفع', '', function () { open({ kind: 'payment', leadId: l.id }); }));

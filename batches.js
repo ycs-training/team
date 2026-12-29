@@ -34,7 +34,7 @@ window.YCSBatches = function (a, ui) {
   }
   function submit(values, form) {
     values.replaces = (form && form.replaces) || '';
-    send('submit', values, 'اتبعت، مستني موافقة المدير', function () { state.form = null; });
+    send('submit', values, 'اتبعت، مستني موافقة رئيس مجلس الإدارة', function () { state.form = null; });
   }
 
   /* Files go up one by one; a file that went up is not sent again if a later step fails. */
@@ -60,7 +60,7 @@ window.YCSBatches = function (a, ui) {
     if (b) return batch(v, b, owner);
     if (owner) v.appendChild(row([btn('+ مجموعة جديدة', 'fill', function () { open({ kind: 'batch', key: String(Math.random()).slice(2) + Date.now() }); })]));
     v.appendChild(el('h2', { text: 'المجموعات' }));
-    if (!d().batches.length) v.appendChild(el('div', { 'class': 'empty', text: owner ? 'لسه مفيش مجموعات' : 'لسه مفيش مجموعات، المدير هو اللي بيفتحها' }));
+    if (!d().batches.length) v.appendChild(el('div', { 'class': 'empty', text: owner ? 'لسه مفيش مجموعات' : 'لسه مفيش مجموعات، رئيس مجلس الإدارة هو اللي بيفتحها' }));
     d().batches.forEach(function (b) {
       var all = sessionsOf(b.id), done = all.filter(function (s) { return s.status === 'done'; }).length;
       var next = all.filter(function (s) { return s.status !== 'done'; })[0];
@@ -137,7 +137,7 @@ window.YCSBatches = function (a, ui) {
     var r = row([]);
     if (!owner && b.status !== 'Cancelled') {
       var pending = ['session', 'recording', 'homework'].filter(function (k) { return waiting(k, s.id); });
-      if (pending.length) card.appendChild(meta('مستني موافقة المدير: ' + pending.map(function (k) { return KINDS[k]; }).join('، ')));
+      if (pending.length) card.appendChild(meta('مستني موافقة الـ CEO: ' + pending.map(function (k) { return KINDS[k]; }).join('، ')));
       if (s.date <= today && !waiting('session', s.id)) r.appendChild(btn(isDone ? 'تعديل الحضور' : 'سجّل الحضور', isDone ? '' : 'main', function () { open({ kind: 'session', sessionId: s.id }); }));
       if (isDone && !waiting('homework', s.id)) r.appendChild(btn('تاسكات وصلت', '', function () { open({ kind: 'homework', sessionId: s.id }); }));
       if (isDone && !waiting('recording', s.id)) r.appendChild(btn(s.recording ? 'غيّر لينك التسجيل' : 'لينك التسجيل', '', function () { open({ kind: 'recording', sessionId: s.id }); }));
@@ -227,7 +227,7 @@ window.YCSBatches = function (a, ui) {
     if (f.kind === 'project') {
       title('مشروع تخرج: ' + nameOf(st));
       var note = area('', 'ملاحظة'), work = el('input', { type: 'file' });
-      add(meta('المدير هيشوف المشروع ويقرر: اتقبل، أو محتاج تعديل.')); add(field('ملف المشروع، هيتحفظ في فولدر الباتش', work)); add(field('ملاحظة (لو فيه)', note));
+      add(meta('رئيس مجلس الإدارة هيشوف المشروع ويقرر: اتقبل، أو محتاج تعديل.')); add(field('ملف المشروع، هيتحفظ في فولدر الباتش', work)); add(field('ملاحظة (لو فيه)', note));
       return end('ابعت للمدير', function () {
         upload(work.files[0] ? [{ input: work, studentId: st.id }] : [], function () { submit({ kind: 'project', studentId: st.id, note: note.value }, f); });
       });
@@ -235,7 +235,7 @@ window.YCSBatches = function (a, ui) {
     if (f.kind === 'withdraw') {
       var lead = one(d().leads, f.leadId), why = area('', 'السبب');
       title('عايز ينسحب: ' + lead.name);
-      add(meta('من غير أي وعد للعميل. المدير هو اللي بيقرر، والرد هيظهر في المهام.')); add(field('قال إيه', why));
+      add(meta('من غير أي وعد للعميل. رئيس مجلس الإدارة هو اللي بيقرر، والرد هيظهر في المهام.')); add(field('قال إيه', why));
       return end('ابعت للمدير', function () { submit({ kind: 'withdraw', leadId: lead.id, note: why.value }, f); });
     }
     if (f.kind === 'message') return messageForm(f, b, card, title, add, end);
