@@ -8,14 +8,14 @@
     name: 'اسمك بالكامل بالإنجليزي، زي ما يظهر في الشهادة', course: 'الكورس', format: 'نوع التدريب', delivery: 'أونلاين ولا أوفلاين', source: 'عرفتنا منين',
     note: 'عايز تقول حاجة؟ (اختياري)', send: 'ابعت', privacy: 'بياناتك للتواصل معاك والتدريب عند YCS - Training بس، ومش بنشاركها مع أي جهة برا.',
     done: 'وصلتنا بياناتك 👋 هنرد عليك على واتساب. المقعد بيتأكد بعد العربون.', wait: 'لحظة...',
-    empty: 'اكتب اسمك واختار الكورس', english: 'اكتب اسمك بحروف إنجليزي', bad: 'رقم الموبايل مش مظبوط', other: 'حصلت مشكلة، جرب تاني أو كلمنا على واتساب'
+    empty: 'اكتب اسمك واختار الكورس', english: 'اكتب اسمك بحروف إنجليزي', bad: 'رقم الموبايل مش مظبوط', other: 'حصلت مشكلة، جرب تاني أو كلمنا على واتساب', ask: 'عندك سؤال قبل ما تسجل؟', chat: 'كلمنا على واتساب'
   };
   var SA = {
     title: 'التسجيل في الكورس', intro: 'أدخل بياناتك، وسنرد عليك على واتساب بالخطوة التالية.', market: 'البلد', phone: 'رقم الواتساب',
     name: 'اسمك الكامل بالإنجليزية، كما يظهر في الشهادة', course: 'الكورس', format: 'نوع التدريب', delivery: '', source: 'كيف عرفت عنا؟',
     note: 'هل تود إضافة شيء؟ (اختياري)', send: 'إرسال', privacy: 'نستخدم بياناتك للتواصل معك والتدريب لدى YCS - Training فقط، ولا نشاركها مع أي جهة خارجية.',
     done: 'وصلتنا بياناتك 👋 سنرد عليك على واتساب. يتأكد المقعد بعد العربون.', wait: 'لحظة...',
-    empty: 'اكتب اسمك واختر الكورس', english: 'اكتب اسمك بحروف إنجليزية', bad: 'رقم الجوال غير صحيح', other: 'حدثت مشكلة، حاول مرة أخرى أو راسلنا على واتساب'
+    empty: 'اكتب اسمك واختر الكورس', english: 'اكتب اسمك بحروف إنجليزية', bad: 'رقم الجوال غير صحيح', other: 'حدثت مشكلة، حاول مرة أخرى أو راسلنا على واتساب', ask: 'هل لديك سؤال قبل التسجيل؟', chat: 'راسلنا على واتساب'
   };
   var t = EG;
 
@@ -29,6 +29,9 @@
     return fetch(window.YCS_API, { method: 'POST', body: JSON.stringify({ action: 'join', data: data }) }).then(function (r) { return r.json(); });
   }
 
+  /* A course link: join.html?c=data opens with the course already chosen. An unknown word chooses nothing. */
+  var COURSE = { commercial: 'Commercial Excel', advanced: 'Excel to Advanced', data: 'Data Analysis', finance: 'Finance & Accounting Bootcamp' }, c = q.get('c') || '';
+  if (COURSE.hasOwnProperty(c)) $('course').value = COURSE[c];
   if (q.get('m') === 'sa') $('market').value = 'SA';
   /* A personal link: the number and where the customer came from are already known. */
   if (k) { $('contact').hidden = true; $('from').hidden = true; }
