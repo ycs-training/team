@@ -39,7 +39,7 @@
     msgTimer = setTimeout(function () { msg.textContent = ''; }, 3800);
   }
 
-  var READS = { load: 1, image: 1, receipt: 1, certificate: 1, card: 1, preview: 1 };
+  var READS = { load: 1, image: 1, receipt: 1, certificate: 1, card: 1, preview: 1, pushOn: 1, pushOff: 1 };
   function call(action, data) {
     if (!READS[action]) state.acts++;
     /* The local preview runs the same server code with made-up data. */
@@ -127,6 +127,7 @@
   function take(out) {
     state.raw = JSON.stringify(out); state.data = out; state.at = state.tried = Date.now();
     if (out.role === 'owner') setTimeout(ops.fileAll, 0);
+    push.ready();
   }
 
   /* ---------- moving between screens ---------- */
@@ -192,6 +193,7 @@
   function logout(text) {
     closeSheet();
     var n = state.stack.length;
+    push.leave();
     state.code = ''; state.data = null; state.tab = 'home'; state.stack = []; state.search = ''; state.stage = ''; state.turn = ''; state.focus = ''; state.cheer = null; state.pick = ''; state.person = ''; state.month = 0; state.cache = {}; state.raw = '';
     try { localStorage.removeItem(KEY); } catch (e) {}
     render();
@@ -319,7 +321,7 @@
         him ? null : tabs().slice(room()).map(function (x) { return ui.li(ic(x[1], 24), x[2], '', null, function () { tab(x[0]); }); }),
         him || !can('replies') ? null : ui.li(ic('chat', 24), 'الردود المعتمدة', '', null, function () { gm.part('replies'); tab('gm'); }),
         him || !can('customers', 2) ? null : ui.li(ic('link', 24), 'انسخي لينك التسجيل', '', ic('copy', 20), function () { copy(state.data.joinUrl); }),
-        ui.li(ic('refresh', 24), 'تحديث', ago(), null, refresh), more,
+        ui.li(ic('refresh', 24), 'تحديث', ago(), null, refresh), push.row(), more,
         ui.li(ic('out', 24), 'خروج', '', null, function () { logout(); })
       ])
     ]);
@@ -365,6 +367,7 @@
   var ops = a.ops = window.YCSOps(a);
   var home_ = a.work = window.YCSHome(a);
   var people = a.people = window.YCSPeople(a);
+  var push = window.YCSPush(a);
   var tips = window.YCSTips(a);
   var screens = Object.assign({}, people.screens, home_.screens, ops.screens, batches.screens, gm.screens);
   app.addEventListener('input', function (e) { if (e.target.type !== 'search') state.dirty = true; });
