@@ -89,13 +89,22 @@ window.YCSHome = function (a) {
     return a.hero([div('between', [t(kicker, 'kick'), endTag(x) || a.turn('دورك', true)]), div('big', x.title), x.sub && x.sub.length ? m(x.sub) : null].concat(x.hero()));
   }
   function withCeo() {
-    return d().requests.filter(function (r) { return r.status === 'new' && r.kind !== 'signup'; }).map(function (r) { return { icon: batches.ICONS[r.kind] || 'file', title: ops.titleOf(r), sub: 'اتبعتت ' + a.when(r.created_at, today()) }; })
+    return d().requests.filter(function (r) { return r.status === 'new' && r.kind !== 'signup' && r.mine !== false; }).map(function (r) { return { icon: batches.ICONS[r.kind] || 'file', title: ops.titleOf(r), sub: 'اتبعتت ' + a.when(r.created_at, today()) }; })
       .concat(gm.waits().map(function (r) { return { icon: 'spark', title: r.text, sub: gm.what(r) + ' · ' + a.when(r.at, today()) }; }));
   }
   function ceoLine(x) { return li(av(x.icon), x.title, x.sub, a.turn('عند الـ CEO')); }
   function mine(key) { var x = (d().mine || []).filter(function (x) { return x.key === key; })[0]; return x ? x.items : []; }
   function doneItems() { return ['sent', 'money', 'session', 'other', 'tasks'].reduce(function (all, k) { return all.concat(mine(k)); }, []).sort(function (x, y) { return x.at < y.at ? 1 : -1; }); }
 
+  /* Someone who works on batches only sees them on his first page; someone who only looks finds his sections there. */
+  function firstPage(v) {
+    var works = ['customers', 'money', 'batches'].some(function (k) { return a.can(k, 2); });
+    if (!works && !work().length && !doneItems().length) { v.appendChild(a.card(a.people.sections(), 'flat')); return { title: hello() + ' يا ' + a.her(), sub: a.dayName(today()) }; }
+    var h = myHome(v);
+    if (a.solo()) { var on = batches.running(); a.add(v, [a.sec('المجموعات', String(on.length)), on.length ? on : a.empty('لسه مفيش مجموعات ليك')]); h.title = 'مجموعاتي'; }
+    if (!works) v.appendChild(a.card(a.people.sections(), 'flat'));
+    return h;
+  }
   function myHome(v) {
     var list = work(), done = doneItems().length, c = state.cheer, all = done + list.length;
     if (!list.length && done) return myEnd(v, true);
@@ -152,7 +161,7 @@ window.YCSHome = function (a) {
     var left = work().length, done = doneItems().length, up = withCeo(), next = nextDay();
     var ring = div('row', a.ring(done, done + left, 104)); ring.style.justifyContent = 'center';
     a.add(v, [div('center', [ring, div('big', left ? 'فاضل ' + left + ' وتخلّصي يومك' : 'برافو يا ' + a.her() + '، خلصتي يومك')]),
-      a.card([group('send', 'رسايل اتبعتت', mine('sent')), group('user', 'عملاء جداد', mine('leads')), group('money', 'دفعات سجّلتيها', mine('money')), group('cal', 'حضور سيشن', mine('session')), group('day', 'حاجات تانية', mine('other').concat(mine('tasks')))], 'flat')]);
+      a.card([group('send', 'رسايل اتبعتت', mine('sent')), a.can('customers') ? group('user', 'عملاء جداد', mine('leads')) : null, a.can('money') ? group('money', 'دفعات سجّلتيها', mine('money')) : null, a.can('batches') ? group('cal', 'حضور سيشن', mine('session')) : null, group('day', 'حاجات تانية', mine('other').concat(mine('tasks')))], 'flat')]);
     if (up.length) a.add(v, [a.sec('لسه عند الـ CEO', String(up.length)), a.card(up.slice(0, 4).map(ceoLine), 'flat')]);
     if (next) a.add(v, [a.sec(next[0] === a.addDays(today(), 1) ? 'أول حاجة بكرة' : 'أول حاجة جاية'), a.card(li(av(next[1]), next[2], a.bits([a.near(next[0], today()), next[3]]), null, next[4]), 'flat')]);
     if (whole) v.appendChild(a.card(li(ic('day', 26), 'كل الشغل', 'عند الـ CEO، واللي خلص', null, function () { a.go('all'); }), 'flat'));
@@ -171,24 +180,25 @@ window.YCSHome = function (a) {
     var out = [];
     d().requests.forEach(function (r) {
       var p = r.data, name = r.lead_id ? ops.leadOf(r.lead_id).name : '', quick = r.kind === 'session' || r.kind === 'homework', when = a.when(r.created_at, today());
-      var x = { key: r.id, rank: RANK[r.kind], at: r.created_at, kind: r.kind, icon: r.kind === 'payment' && name ? a.letter(name) : batches.ICONS[r.kind] || 'file', title: ops.titleOf(r), sub: 'من ' + a.her() + ' · ' + when };
+      var x = { key: r.id, rank: RANK[r.kind], at: r.created_at, kind: r.kind, icon: r.kind === 'payment' && name ? a.letter(name) : batches.ICONS[r.kind] || 'file', title: ops.titleOf(r), sub: 'من ' + a.who(r.by) + ' · ' + when };
       if (r.kind === 'payment') {
-        x.title = 'دفعة من ' + name; x.sub = a.bits([p.method, when]); x.end = div('money', [a.num(p.amount), el('small', { text: ' ' + a.cur(p.currency) })]);
-        x.rail = a.rail([a.her() + ' سجّلت', 'تأكيدك', 'الإيصال'], 1);
+        x.title = 'دفعة من ' + name; x.sub = a.bits([a.many() ? 'من ' + a.who(r.by) : '', p.method, when]); x.end = div('money', [a.num(p.amount), el('small', { text: ' ' + a.cur(p.currency) })]);
+        x.rail = a.rail([a.who(r.by) + a.verb(r.by, ' سجّلت', ' سجّل'), 'تأكيدك', 'الإيصال'], 1);
         x.acts = btns(btn('شوف وأكّد', 'p', function () { see(x); }, 'eye'), btn('رجّعها', '', function () { ops.giveBack(r); }, 'undo'));
       } else if (quick) {
         x.sub = r.kind === 'session' ? [p.present + ' من ' + p.total + ' حضروا', p.away.length ? ' · ما حضروش: ' + p.away.join('، ') : ''] : 'وصل من ' + p.names.join('، ');
+        if (a.many()) x.sub = [].concat(x.sub, ' · سجّله ' + a.who(r.by));
         x.acts = btns(btn('موافق', 'p s', function () { a.send('decide', { id: r.id, ok: true }, 'تمت الموافقة', closeTurn); }, 'check'), btn('رجّعها', 's', function () { ops.giveBack(r); }, 'undo'));
       } else x.acts = btns(btn('شوف وقرّر', 'p s', function () { see(x); }, 'eye'), btn('رجّعها', 's', function () { ops.giveBack(r); }, 'undo'));
       x.detail = function (v) { return r.kind === 'payment' ? ops.approve(v, r, closeTurn) : batches.approve(v, r, closeTurn); };
       out.push(x);
     });
     gm.waits().forEach(function (r) {
-      var x = { key: r.id, rank: 2, at: r.at, kind: 'gm', icon: 'spark', cls: 'gm', title: gm.what(r) + ' من ' + a.her(), sub: r.text, detail: function (v) { v.appendChild(gm.decide(r)); return { title: gm.what(r) + ' من ' + a.her(), sub: a.when(r.at, today()) }; } };
+      var x = { key: r.id, rank: 2, at: r.at, kind: 'gm', icon: 'spark', cls: 'gm', title: gm.what(r) + ' من ' + a.who(r.who), sub: r.text, detail: function (v) { v.appendChild(gm.decide(r)); return { title: gm.what(r) + ' من ' + a.who(r.who), sub: a.when(r.at, today()) }; } };
       if (r.kind === 'price') {
         var price = a.field('السعر، انت اللي بتحدده', a.input({ autocomplete: 'off' }));
         x.title = 'سؤال عن سعر';
-        x.make = function () { return [price, btns(btn('ابعته لـ ' + a.her(), 'p s', function () { a.send('gmDecide', { id: r.id, ok: true, text: price.get() }, 'ردك اتبعت', closeTurn); }, 'send'))]; };
+        x.make = function () { return [price, btns(btn('ابعته لـ ' + a.who(r.who), 'p s', function () { a.send('gmDecide', { id: r.id, ok: true, text: price.get() }, 'ردك اتبعت', closeTurn); }, 'send'))]; };
       }
       x.acts = btns(btn('رد عليه', 'p s', function () { see(x); }, 'edit'));
       out.push(x);
@@ -223,16 +233,19 @@ window.YCSHome = function (a) {
     return box;
   }
 
-  var HERS = { signup: ['user', 'طلب من اللينك: '], follow: ['', 'متابعة '], back: ['undo', 'رجعت لها: '] };
+  var HERS = { signup: ['user', 'طلب من اللينك: '], follow: ['', 'متابعة '], back: ['undo', 'رجعت: '] };
   function hers() {
-    var out = (d().hers || []).map(function (h) { var l = h.kind === 'back' && h.lead_id && ops.leadOf(h.lead_id); return { icon: HERS[h.kind][0] || a.letter(h.text), title: HERS[h.kind][1] + batches.named(l && l.name ? l.name : h.text), sub: a.when(h.at, today()), late: h.late, lead: h.lead_id }; });
-    batches.dueWork().forEach(function (x) { out.push({ icon: x.icon, title: x.title, sub: x.sub, late: x.late }); });
-    d().tasks.forEach(function (x) { if (x.status === 'open') out.push({ icon: x.lead_id ? a.letter(ops.leadOf(x.lead_id).name) : 'day', title: taskTitle(x), sub: x.due ? 'ميعادها ' + a.near(x.due, today()) : '', late: isLate(x), task: x }); });
+    var out = (d().hers || []).map(function (h) { var l = h.kind === 'back' && h.lead_id && ops.leadOf(h.lead_id); return { icon: HERS[h.kind][0] || a.letter(h.text), title: HERS[h.kind][1] + batches.named(l && l.name ? l.name : h.text), sub: a.when(h.at, today()), late: h.late, lead: h.lead_id, who: h.who }; });
+    batches.dueWork().forEach(function (x) { out.push({ icon: x.icon, title: x.title, sub: x.sub, late: x.late, who: x.who }); });
+    d().tasks.forEach(function (x) { if (x.status === 'open') out.push({ icon: x.lead_id ? a.letter(ops.leadOf(x.lead_id).name) : 'day', title: taskTitle(x), sub: x.due ? 'ميعادها ' + a.near(x.due, today()) : '', late: isLate(x), task: x, who: x.who }); });
+    /* More than one person: each line says whose it is, and what nobody may do now is the first to see. */
+    out.forEach(function (x) { if (x.who === '' && d().people) { x.late = x.nobody = true; } else if (a.many()) x.sub = ['عند ' + a.who(x.who)].concat(x.sub && x.sub.length ? [' · '].concat(x.sub) : []); });
     return out.sort(function (x, y) { return (y.late ? 1 : 0) - (x.late ? 1 : 0); });
   }
   function hersLine(x) {
-    if (!x.task) return li(av(x.icon), x.title, x.sub, x.late ? tag('متأخرة', 'late') : null, x.lead ? function () { a.go('customer', x.lead); } : null);
-    return li(av(x.icon), x.title, x.sub, x.late ? tag('متأخرة', 'late') : null, function () {
+    var end = x.nobody ? tag('مش عند حد', 'late') : x.late ? tag('متأخرة', 'late') : null;
+    if (!x.task) return li(av(x.icon), x.title, x.sub, end, x.lead ? function () { a.go('customer', x.lead); } : null);
+    return li(av(x.icon), x.title, x.sub, end, function () {
       a.sheet(x.title, [x.task.approved_text ? div('bubble', x.task.approved_text) : null, m(x.sub), btns(btn('إلغاء المهمة', '', function () { a.send('cancelTask', { id: x.task.id }, 'اتلغت'); }, 'x'))]);
     });
   }
@@ -257,7 +270,7 @@ window.YCSHome = function (a) {
     if (wide) {
       var now = list.filter(function (x) { return x.key === state.pick; })[0] || list[0], mid = div('stack'), right = div('stack');
       a.add(left, [a.sec('مستني ردك', String(list.length)), list.length ? list.map(function (x) { return turnLine(x, x === now); }) : a.empty('مفيش حاجة مستنياك')]);
-      a.add(left, [a.sec('عند ' + a.her() + ' ' + his.length, 'كله', function () { state.turn = 'her'; a.go('turns'); }), his.length ? a.card(his.slice(0, 8).map(hersLine), 'flat') : a.empty('مفيش حاجة عندها')]);
+      a.add(left, [a.sec('عند ' + a.her() + ' ' + his.length, 'كله', function () { state.turn = 'her'; a.go('turns'); }), his.length ? a.card(his.slice(0, 8).map(hersLine), 'flat') : a.empty('مفيش حاجة')]);
       lateNote(left, late);
       if (now) { var h = now.detail(mid); mid.insertBefore(div('', [div('big', h.title), h.sub ? m(h.sub) : null, now.rail ? div('railtop', now.rail) : null]), mid.firstChild); }
       else mid.appendChild(a.card([t('مفيش حاجة مستنياك دلوقتي'), m('أي حاجة جديدة هتظهر هنا')]));
@@ -295,8 +308,12 @@ window.YCSHome = function (a) {
     if (part === 'me') {
       a.add(v, list.length ? list.map(turnCard) : a.empty('مفيش حاجة مستنياك'));
       if (his.length) a.add(v, [a.sec('عند ' + a.her(), 'كله', function () { state.turn = 'her'; a.render(); }), a.card(his.slice(0, 2).map(hersLine), 'flat')]);
-    } else if (part === 'her') a.add(v, his.length ? a.card(his.map(hersLine), 'flat') : a.empty('مفيش حاجة عندها دلوقتي'));
-    else a.add(v, done.length ? [of('tasks').length ? [a.sec(a.her() + ' خلّصت'), a.card(of('tasks').map(doneLine), 'flat')] : null, of('decided').length ? [a.sec('قراراتك'), a.card(of('decided').map(doneLine), 'flat')] : null] : a.empty('لسه مفيش حاجة خلصت النهاردة'));
+    } else if (part === 'her') {
+      var on = a.many() ? a.team() : [], of1 = function (id) { return his.filter(function (x) { return x.who === id; }); }, shown = state.person && on.some(function (p) { return p.id === state.person; }) ? of1(state.person) : his;
+      if (on.length) v.appendChild(a.chips([['', 'الكل ' + his.length]].concat(on.map(function (p) { return [p.id, p.name + ' ' + of1(p.id).length]; })), shown === his ? '' : state.person, 'عند مين', function (x) { state.person = x; a.render(); }));
+      a.add(v, shown.length ? a.card(shown.map(hersLine), 'flat') : a.empty('مفيش حاجة دلوقتي'));
+    }
+    else a.add(v, done.length ? [of('tasks').length ? [a.sec(a.her() + a.verb('', ' خلّصت', ' خلّص')), a.card(of('tasks').map(doneLine), 'flat')] : null, of('decided').length ? [a.sec('قراراتك'), a.card(of('decided').map(doneLine), 'flat')] : null] : a.empty('لسه مفيش حاجة خلصت النهاردة'));
     return { title: 'الشغل ماشي فين', sub: 'مين عليه الدور في كل حاجة' };
   }
   function doneLine(x) { return li(av('check', 'ok sm'), batches.named(x.text), x.at ? a.clock(x.at) : ''); }
@@ -315,8 +332,9 @@ window.YCSHome = function (a) {
       if (k === 'gm') { var w = a.area('', 'كلامك لـ AI-GM'); return a.add(box, [w, btns(btn('ابعت', 'p', function () { a.send('gm', { kind: 'ask', text: w.value }, 'اتبعت، والرد هيظهر في AI-GM'); }, 'send'))]); }
       var title = a.field('المطلوب', a.input({ autocomplete: 'off' }, pre.title)), text = a.field('النص المعتمد (لو فيه)', a.area(pre.text, '', '')), day = a.dayPick([[today(), 'النهاردة'], [a.addDays(today(), 1), 'بكرة']], today(), 'آخر ميعاد', { min: today() });
       text.input.removeAttribute('aria-label');
-      a.add(box, [pre.title ? null : a.chips(['انشري البوست المعتمد', 'كلّمي عميل', 'فكّري المجموعة', ['', 'حاجة تانية']], null, 'المطلوب', function (x) { title.set(x); if (!x) title.input.focus(); }), title, text, div('lbl', 'آخر ميعاد'), day,
-        btns(btn('ابعتها لـ ' + a.her(), 'p', function () { a.send('addTask', { title: title.get(), approved: text.get(), due: day.get() }, 'اتبعتت'); }, 'send'))]);
+      var on = a.team(), to = on.length > 1 ? a.chips(on.map(function (p) { return [p.id, p.name]; }), null, 'لمين') : null;
+      a.add(box, [to ? [div('lbl', 'لمين؟'), to] : null, pre.title ? null : a.chips([a.verb('', 'انشري البوست المعتمد', 'انشر البوست المعتمد'), a.verb('', 'كلّمي عميل', 'كلّم عميل'), a.verb('', 'فكّري المجموعة', 'فكّر المجموعة'), ['', 'حاجة تانية']], null, 'المطلوب', function (x) { title.set(x); if (!x) title.input.focus(); }), title, text, div('lbl', 'آخر ميعاد'), day,
+        btns(btn(to ? 'ابعتها' : 'ابعتها لـ ' + a.her(), 'p', function () { if (to && !to.get()) return a.say('اختار لمين الأول'); a.send('addTask', { title: title.get(), approved: text.get(), due: day.get(), to: to ? to.get() : on.length ? on[0].id : '' }, 'اتبعتت'); }, 'send'))]);
     };
     draw('task');
     return [pre.title ? null : a.seg([['task', 'مهمة لـ ' + a.her()], ['batch', 'مجموعة'], ['gm', 'لـ AI-GM']], 'task', 'النوع', draw), box];
@@ -357,8 +375,9 @@ window.YCSHome = function (a) {
     var x = monthData(back), money = sums(x.got, function (p) { return p.amount; }), left = sums(x.owing, function (r) { return r.left; }), refund = sums(x.back, function (r) { return r.refunded; }), n = x.all.length;
     var got = moneyTiles(money, 'اتحصّلت', true, function (c) { return function () { a.go('list', { title: 'اتحصّلت في ' + monthName(x.key), sub: a.money(money[c] || 0, c), lines: function () { return payLines(x.got.filter(function (p) { return p.currency === c; })); } }); }; });
     var due = moneyTiles(left, 'لسه باقية', false, function (c) { return function () { a.go('people', { title: 'لسه عليهم باقي', ids: x.owing.filter(function (r) { return r.currency === c; }).map(function (r) { return r.lead_id; }) }); }; });
-    a.add(v, small || got.length + due.length < 3 ? div('stats', got.concat(due)) : [div('stats', got), div('stats', due)]);
-    if (x.back.length) v.appendChild(a.note('undo', 'اترد في الشهر: ' + Object.keys(refund).map(function (c) { return a.money(refund[c], c); }).join('، ')));
+    if (a.can('money')) a.add(v, small || got.length + due.length < 3 ? div('stats', got.concat(due)) : [div('stats', got), div('stats', due)]);
+    if (!a.can('customers')) { if (!a.can('money')) v.appendChild(a.empty('الأرقام بتظهر من الأقسام المفتوحة ليك')); return; }
+    if (x.back.length && a.can('money')) v.appendChild(a.note('undo', 'اترد في الشهر: ' + Object.keys(refund).map(function (c) { return a.money(refund[c], c); }).join('، ')));
     a.add(v, [a.sec('العملاء وقفوا فين', small ? monthName(x.key) : ''), n ? a.card([bar('سألوا', x.all, n, 'كل اللي سألوا'), bar('اتردّ عليهم', x.replied, n), bar('مهتمين', x.warm, n), bar('دفعوا', x.paid, n)]) : a.empty('لسه مفيش عملاء في الشهر ده')]);
     if (small) return;
     if (x.cold.length) v.appendChild(a.card(li(av('users'), 'مهتمين وما دفعوش', x.cold.length + ' من ' + x.warm.length + ' مهتم', null, function () { a.go('people', { title: 'مهتمين وما دفعوش', ids: ids(x.cold), task: true }); }), 'flat'));
@@ -367,19 +386,21 @@ window.YCSHome = function (a) {
   }
   function monthName(key) { return a.MONTHS[Number(key.slice(5)) - 1]; }
   function monthScreen(v, back) {
-    v.appendChild(a.seg([[0, monthName(monthOf(0))], [1, monthName(monthOf(1))]], back || 0, 'الشهر', function (x) { state.stack[state.stack.length - 1][1] = x; a.render(); }));
+    /* A page of its own for someone the numbers are open to. */
+    if (back === undefined) back = state.month;
+    v.appendChild(a.seg([[0, monthName(monthOf(0))], [1, monthName(monthOf(1))]], back || 0, 'الشهر', function (x) { if (top('month')) state.stack[state.stack.length - 1][1] = x; else state.month = x; a.render(); }));
     month(v, back || 0);
     return { title: 'ملخص الشهر', sub: monthName(monthOf(back || 0)) + (back ? '' : ' · لحد النهاردة') };
   }
   function peopleScreen(v, x) {
     var list = x.ids.map(function (id) { return one(d().leads, id); }).filter(Boolean);
     a.add(v, list.length ? a.card(list.map(function (l) { return ops.personLine(l); }), 'flat') : a.empty('مفيش حد هنا'));
-    if (x.task && list.length && a.owner()) a.add(v, [btns(btn('ابعتها مهمة لـ ' + a.her(), 'p', function () { a.sheet('مهمة لـ ' + a.her(), ownerAdd({ title: 'كلّمي: ' + x.title, text: list.map(function (l) { return '- ' + l.name + (l.course ? '، ' + l.course : ''); }).join('\n') })); }, 'send'))]);
+    if (x.task && list.length && a.owner()) a.add(v, [btns(btn('ابعتها مهمة لـ ' + a.her(), 'p', function () { a.sheet('مهمة لـ ' + a.her(), ownerAdd({ title: a.verb('', 'كلّمي: ', 'كلّم: ') + x.title, text: list.map(function (l) { return '- ' + l.name + (l.course ? '، ' + l.course : ''); }).join('\n') })); }, 'send'))]);
     return { title: x.title, sub: list.length + (list.length === 1 ? ' عميل' : list.length > 2 && list.length < 11 ? ' عملاء' : ' عميل') };
   }
 
   return {
-    work: work, turns: turns, ownerAdd: ownerAdd, closeTurn: closeTurn, finish: finish, heroStrip: function () { var x = work()[0]; return x ? { done: doneItems().length, all: doneItems().length + work().length, x: x } : null; }, openItem: function (x) { if (x.open) x.open(); else a.go('item', x.key); },
-    screens: { home: function (v) { return a.owner() ? ceoHome(v) : myHome(v); }, all: allScreen, item: itemScreen, myday: function (v) { return myEnd(v); }, turns: turnsScreen, turn: turnScreen, day: dayScreen, month: monthScreen, people: peopleScreen, list: listScreen }
+    work: work, turns: turns, hers: hers, ownerAdd: ownerAdd, closeTurn: closeTurn, finish: finish, heroStrip: function () { var x = work()[0]; return x ? { done: doneItems().length, all: doneItems().length + work().length, x: x } : null; }, openItem: function (x) { if (x.open) x.open(); else a.go('item', x.key); },
+    screens: { home: function (v) { return a.owner() ? ceoHome(v) : firstPage(v); }, all: allScreen, item: itemScreen, myday: function (v) { return myEnd(v); }, turns: turnsScreen, turn: turnScreen, day: dayScreen, month: monthScreen, people: peopleScreen, list: listScreen }
   };
 };

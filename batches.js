@@ -63,20 +63,23 @@ window.YCSBatches = function (a) {
 
   function dueWork() {
     var out = [], now = new Date(), clock = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+    if (!a.can('batches', 2)) return out;
     d().batches.forEach(function (b) {
-      if (!live(b) || !onRoll(b.id).length) return;
+      /* One person is asked for the attendance of each batch. */
+      if (!live(b) || !onRoll(b.id).length || (d().taken || {})[b.id]) return;
+      var who = (d().keeper || {})[b.id];
       var all = sessionsOf(b.id), next = all.filter(function (s) { return !isDone(s); })[0];
       if (next && next.date <= today() && !waiting('session', next.id)) {
         var late = next.date < today(), ready = late || clock >= b.time, roll = onRoll(b.id);
         out.push({
-          key: 's' + next.id, rank: late ? 1 : ready ? 4.5 : 6.8, at: next.date + ' ' + b.time, late: late, icon: 'cal', title: g('سجّلي حضور سيشن ', 'حضور سيشن ') + next.no, sub: a.bits([b.course, roll.length + ' طلبة', a.near(next.date, today()) + ' ' + a.clock(b.time)]),
+          who: who, key: 's' + next.id, rank: late ? 1 : ready ? 4.5 : 6.8, at: next.date + ' ' + b.time, late: late, icon: 'cal', title: g('سجّلي حضور سيشن ', 'حضور سيشن ') + next.no, sub: a.bits([b.course, roll.length + ' طلبة', a.near(next.date, today()) + ' ' + a.clock(b.time)]),
           hero: function () { return [div('row', roll.slice(0, 7).map(function (x) { return av(a.letter(nameOf(x)), 'sm'); })), btns(btn('سجّلي الحضور', 'p', function () { a.go('session', next.id); }, 'check'))]; },
           open: function () { a.go('session', next.id); }
         });
       }
       all.forEach(function (s) {
         if (isDone(s) && !s.recording && !waiting('recording', s.id)) out.push({
-          key: 'r' + s.id, rank: 6, at: s.date, late: s.date < today(), icon: 'link', title: 'لينك تسجيل سيشن ' + s.no, sub: a.bits([b.course, a.near(s.date, today())]),
+          who: who, key: 'r' + s.id, rank: 6, at: s.date, late: s.date < today(), icon: 'link', title: 'لينك تسجيل سيشن ' + s.no, sub: a.bits([b.course, a.near(s.date, today())]),
           hero: function () { return [btns(btn('ضيفي اللينك', 'p', function () { a.go('recording', s.id); }, 'link'))]; }, open: function () { a.go('recording', s.id); }
         });
       });
@@ -123,12 +126,12 @@ window.YCSBatches = function (a) {
     });
   }
   function batchView(v, id) {
-    var b = one(d().batches, id), him = a.owner();
+    var b = one(d().batches, id), him = a.owner(), works = !him && a.can('batches', 2), sends = works && a.can('replies', 2), toOne = !him && a.can('customers', 2) && a.can('replies', 2);
     if (!b) return gone(v);
     var all = sessionsOf(id), done = all.filter(isDone), next = all.filter(function (s) { return !isDone(s); })[0], people = here(id), isLive = live(b), owe = people.filter(function (s) { return left(s) > 0; });
     var num = function (n, text, fn) { return el(fn ? 'button' : 'div', { type: fn ? 'button' : null, click: fn || null }, [el('b', { text: n }), m(text)]); };
     v.appendChild(a.card(div('stack s', [div('between', [t(next ? 'سيشن ' + next.no + ' من ' + all.length : 'خلصت ' + done.length + ' سيشن'), all.length ? m((next ? 'تخلص ' : 'خلصت ') + a.near(all[all.length - 1].date, today())) : null]), progress(all),
-      div('four', [num(String(people.length), 'طلبة'), num(rate(id), 'حضور'), num(done.filter(function (s) { return s.recording; }).length + '/' + done.length, 'تسجيلات'), num(String(owe.length), 'عليه باقي', owe.length ? function () { a.go('people', { title: 'لسه عليهم باقي', ids: owe.map(function (s) { return s.lead_id; }) }); } : null)])])));
+      div('four', [num(String(people.length), 'طلبة'), num(rate(id), 'حضور'), num(done.filter(function (s) { return s.recording; }).length + '/' + done.length, 'تسجيلات'), !a.can('money') ? null : num(String(owe.length), 'عليه باقي', owe.length ? function () { a.go('people', { title: 'لسه عليهم باقي', ids: owe.map(function (s) { return s.lead_id; }) }); } : null)])])));
     var mine = d().requests.filter(function (r) { return r.status === 'new' && ((r.data.session_id || '').indexOf(id + '-S') === 0 || r.data.batch_id === id); });
     if (mine.length && !him) v.appendChild(a.note('clock', 'مستني موافقة ' + CEO + ': ' + mine.map(function (r) { return KINDS[r.kind]; }).join('، ')));
     if (him && done.length && people.some(function (s) { return d().gaps[s.id]; })) {
@@ -137,7 +140,7 @@ window.YCSBatches = function (a) {
     }
     var need = isLive ? care(b) : [];
     if (need.length) a.add(v, [a.sec('محتاجين متابعة', String(need.length)), a.card(need.map(function (x) {
-      return li(av(a.letter(nameOf(x[0]))), nameOf(x[0]), x[1], tag(x[2], 'gold'), function () { if (him) a.go('student', x[0].id); else a.go('message', { leadId: x[0].lead_id, key: x[3] }); });
+      return li(av(a.letter(nameOf(x[0]))), nameOf(x[0]), x[1], him || toOne ? tag(x[2], 'gold') : null, function () { if (!toOne) a.go('student', x[0].id); else a.go('message', { leadId: x[0].lead_id, key: x[3] }); });
     }), 'flat')]);
     if (done.length && people.length) {
       var got = 0; done.forEach(function (s) { people.forEach(function (x) { if (received(s, x)) got++; }); });
@@ -147,9 +150,9 @@ window.YCSBatches = function (a) {
       a.add(v, [a.sec('السيشن الجاية'), a.card(div('stack s', [t(a.bits([a.near(next.date, today()), a.clock(b.time) + ' بتوقيت مصر'])), m(b.place ? a.bits([a.bdi(b.place)]) : 'اللينك أو المكان لسه مش محدد'),
         him ? div('chips', [chip('غيّر الميعاد', 'cal', function () { a.go('moveSession', next.id); }), chip(b.delivery === 'Offline' ? 'المكان' : 'اللينك', 'link', function () { a.go('batchPlace', id); }), chip('عدد السيشنز', '', function () { a.go('sessionCount', id); }),
           chip('إلغاء المجموعة', '', function () { sure('تلغي المجموعة؟', 'كل اللي دفع ليه استرداد كامل. مش هتقدر ترجّعها.', 'ألغيها', function () { a.send('cancelBatch', { id: id }, 'اتلغت'); }); }, 'bad')])
-          : next.date <= today() && onRoll(id).length && !waiting('session', next.id) ? btns(btn('سجّلي الحضور', 'p s', function () { a.go('session', next.id); }, 'check')) : null]))]);
+          : works && next.date <= today() && onRoll(id).length && !waiting('session', next.id) ? btns(btn('سجّلي الحضور', 'p s', function () { a.go('session', next.id); }, 'check')) : null]))]);
     }
-    var out = !him && isLive ? free(b) : [];
+    var out = works && a.can('customers') && isLive ? free(b) : [];
     a.add(v, a.sec('الطلبة', String(people.length)));
     if (out.length) v.appendChild(btns(btn('ضيفي طلبة (' + out.length + ' مستنيين مجموعة)', 'p', function () { a.go('addStudents', id); }, 'plus')));
     var list = studentsOf(id);
@@ -157,7 +160,7 @@ window.YCSBatches = function (a) {
       var n = done.filter(function (x) { return received(x, s); }).length;
       return li(av(a.letter(nameOf(s))), nameOf(s), a.bits([S_STATUS[s.status], done.length && s.status !== 'Withdrawn' ? 'تاسكات ' + n + ' من ' + done.length : '', PROJECT[s.project]]), null, function () { a.go('student', s.id); });
     }), 'flat') : a.empty('لسه مفيش طلبة في المجموعة'));
-    if (!him && b.status !== 'Cancelled' && list.length) v.appendChild(btns(btn('رسالة جاهزة للمجموعة', 's', function () { a.go('message', { batchId: id }); }, 'chat')));
+    if (sends && b.status !== 'Cancelled' && list.length) v.appendChild(btns(btn('رسالة جاهزة للمجموعة', 's', function () { a.go('message', { batchId: id }); }, 'chat')));
     if (all.length) a.add(v, [a.sec('السيشنز', done.length + ' من ' + all.length), a.card(all.map(function (s) {
       var x = seen(s), ks = Object.keys(x), p = ks.filter(function (k) { return x[k] === 'present'; }).length;
       return li(isDone(s) ? av('check', 'ok sm') : av(s.no, 'sm'), 'سيشن ' + s.no, a.bits([a.near(s.date, today()), isDone(s) ? 'حضر ' + p + ' من ' + ks.length : '', isDone(s) && !s.recording ? 'التسجيل لسه' : '']), null, function () { a.go('sessionInfo', s.id); });
@@ -175,10 +178,10 @@ window.YCSBatches = function (a) {
       a.kv('المشروع', PROJECT[s.project]), owes ? a.kv('الباقي عليه', a.money(owes, curOf(s))) : null, s.cert_no ? a.kv('رقم الشهادة', a.ltr(s.cert_no)) : null]));
     if (gaps && b.status !== 'Planned') v.appendChild(a.note(gaps.length ? 'alert' : 'check', gaps.length ? 'الشهادة ناقصها: ' + gaps.join('، ') : 'الشهادة جاهزة تطلع'));
     if (s.cert_no) v.appendChild(btns(certButton(id, false), b.delivery === 'Offline' ? certButton(id, true) : null));
-    if (!him && s.status !== 'Withdrawn' && s.project !== 'Accepted' && done.length) v.appendChild(btns(btn('مشروع التخرج وصل', 'p', function () { a.go('project', id); }, 'file')));
+    if (!him && a.can('batches', 2) && s.status !== 'Withdrawn' && s.project !== 'Accepted' && done.length) v.appendChild(btns(btn('مشروع التخرج وصل', 'p', function () { a.go('project', id); }, 'file')));
     if (him && s.status !== 'Withdrawn') v.appendChild(btns(btn('تصحيح الاسم', '', function () { a.go('fixName', id); }, 'edit')));
     if (s.card_no && s.status !== 'Withdrawn') v.appendChild(a.ops.cardPart(s, nameOf(s)));
-    v.appendChild(a.card(li(ic('user', 24), 'ملف العميل', 'الدفع والمتابعة والحكاية كلها', null, function () { a.go('customer', s.lead_id); }), 'flat'));
+    if (a.can('customers')) v.appendChild(a.card(li(ic('user', 24), 'ملف العميل', 'الدفع والمتابعة والحكاية كلها', null, function () { a.go('customer', s.lead_id); }), 'flat'));
     return { title: nameOf(s), sub: a.bits([b.course, a.ltr(b.id)]) };
   }
 
@@ -189,7 +192,7 @@ window.YCSBatches = function (a) {
     if (fin) v.appendChild(a.card([a.kv('حضر', list.filter(function (y) { return x[y.id] === 'present'; }).length + ' من ' + Object.keys(x).length),
       a.kv('ما حضروش', away.map(function (y) { return nameOf(y) + (x[y.id] === 'recording' ? ' (شاف التسجيل)' : ''); }).join('، ')), a.kv('تاسكات وصلت', got.length ? got.map(nameOf).join('، ') : 'لسه'), a.kv('التسجيل', s.recording ? 'اتبعت' : 'لسه')]));
     else v.appendChild(a.card([t(a.near(s.date, today()) + ' ' + a.clock(b.time)), m('لسه ما اتسجلش حضورها')]));
-    if (!him && b.status !== 'Cancelled') {
+    if (!him && a.can('batches', 2) && b.status !== 'Cancelled') {
       var wait = ['session', 'homework', 'recording'].filter(function (k) { return waiting(k, id); });
       if (wait.length) v.appendChild(a.note('clock', 'مستني موافقة ' + CEO + ': ' + wait.map(function (k) { return KINDS[k]; }).join('، ')));
       if (s.date <= today() && !waiting('session', id) && onRoll(s.batch_id).length) v.appendChild(btns(btn(fin ? 'تعديل الحضور' : 'سجّلي الحضور', fin ? '' : 'p', function () { a.go('session', id); }, 'check')));
@@ -306,7 +309,7 @@ window.YCSBatches = function (a) {
     }
     var rows = list.map(function (r) {
       var l = one(d().leads, r.lead_id);
-      picks[l.id] = a.checkbox(l.delivery === b.delivery && (b.type !== 'P' || list.length === 1), div('row grow', [av(a.letter(l.name)), div('grow', [t(l.name), m(a.bits([l.delivery !== b.delivery ? 'كان عايز ' + (l.delivery === 'Offline' ? 'أوفلاين' : 'أونلاين') : place(b), Number(r.left) > 0 ? 'باقي ' + a.num(r.left) : 'دفع كامل']))])]));
+      picks[l.id] = a.checkbox(l.delivery === b.delivery && (b.type !== 'P' || list.length === 1), div('row grow', [av(a.letter(l.name)), div('grow', [t(l.name), m(a.bits([l.delivery !== b.delivery ? 'كان عايز ' + (l.delivery === 'Offline' ? 'أوفلاين' : 'أونلاين') : place(b), !a.can('money') ? '' : Number(r.left) > 0 ? 'باقي ' + a.num(r.left) : 'دفع كامل']))])]));
       picks[l.id].addEventListener('input', paint);
       return div('li', picks[l.id]);
     });
@@ -443,7 +446,7 @@ window.YCSBatches = function (a) {
   /* ---------- his decision screens ---------- */
 
   function approve(v, r, close) {
-    var p = r.data, name = r.lead_id ? a.ops.leadOf(r.lead_id).name : '', sub = 'من ' + a.her() + ' · ' + a.when(r.created_at, today());
+    var p = r.data, name = r.lead_id ? a.ops.leadOf(r.lead_id).name : '', to = a.sender(r.by), by = a.who(r.by), sub = 'من ' + by + ' · ' + a.when(r.created_at, today());
     var ok = function (text, more, icon) { return btn(text, 'p', function () { a.send('decide', Object.assign({ id: r.id, ok: true }, more ? more() : {}), 'تمت الموافقة', close); }, icon || 'check'); };
     var no = function () { return btn('رجّعها', '', function () { a.ops.giveBack(r); }, 'undo'); };
     if (r.kind === 'session' || r.kind === 'homework') {
@@ -462,7 +465,7 @@ window.YCSBatches = function (a) {
       }));
       box.hidden = true;
       a.add(v, [a.card(a.rail(['وصل', 'قرارك', 'الشهادة'], 1)), p.file ? el('a', { href: p.file.url, target: '_blank', rel: 'noopener', 'class': 'white row', style: 'text-decoration:none' }, [ic('file', 32), div('grow', [t(a.ltr(p.file.name)), m('محفوظ في فولدر المجموعة')]), tag('افتح')]) : a.note('file', 'من غير ملف مرفوع. لو اتبعت قبل كده هتلاقيه في فولدر المجموعة.'),
-        p.note ? div('bubble', 'ملاحظة ' + a.her() + ': «' + p.note + '»') : null, div('lbl', 'قرارك'), pair, box, btns(ok('أكّد القرار', function () { return { result: said, message: text.get() }; }), no()), a.card(li(ic('cert', 26), 'بعد القبول', 'يبقى جاهز للشهادة لو مفيش حاجة ناقصة'), 'flat')]);
+        p.note ? div('bubble', 'ملاحظة ' + by + ': «' + p.note + '»') : null, div('lbl', 'قرارك'), pair, box, btns(ok('أكّد القرار', function () { return { result: said, message: text.get() }; }), no()), a.card(li(ic('cert', 26), 'بعد القبول', 'يبقى جاهز للشهادة لو مفيش حاجة ناقصة'), 'flat')]);
       return { title: 'مشروع تخرج', sub: a.bits([named(p.title), sub]) };
     }
     if (r.kind === 'withdraw') {
@@ -471,11 +474,11 @@ window.YCSBatches = function (a) {
         return el('button', { type: 'button', 'class': 'card opt', role: 'radio', 'aria-checked': 'false', 'data-v': x[0], click: function () { what = x[0]; state.dirty = true; warn.hidden = !(over && what === 'refund'); [].forEach.call(opts.children, function (q) { q.setAttribute('aria-checked', String(q.getAttribute('data-v') === what)); }); text.set(what === 'refund' ? p.message : p.reply); last.hidden = false; } }, [div('check', ic('check', 18, 3.4)), div('grow', [t(x[1]), m(x[2])])]);
       }));
       last.hidden = warn.hidden = true;
-      a.add(v, [p.note ? div('bubble', a.her() + ' كتبت: «' + p.note + '»') : null, div('lbl', 'قرارك'), opts, warn, a.note('alert', 'القاعدة للعميل: رد المبلغ قبل بداية السيشن التانية، أو لو احنا اللي لغينا. ولو انسحب، شيله كمان من فولدر Drive.'), last,
-        btns(ok('أكّد القرار', function () { return { result: what, message: text.get(), exception: over && what === 'refund' }; }), no()), a.card(li(ic('send', 24), 'بعدها', 'الرسالة تنزل عند ' + a.her() + ' تبعتها'), 'flat')]);
+      a.add(v, [p.note ? div('bubble', by + a.verb(r.by, ' كتبت: «', ' كتب: «') + p.note + '»') : null, div('lbl', 'قرارك'), opts, warn, a.note('alert', 'القاعدة للعميل: رد المبلغ قبل بداية السيشن التانية، أو لو احنا اللي لغينا. ولو انسحب، شيله كمان من فولدر Drive.'), last,
+        btns(ok('أكّد القرار', function () { return { result: what, message: text.get(), exception: over && what === 'refund' }; }), no()), a.card(li(ic('send', 24), 'بعدها', 'الرسالة تنزل عند ' + a.who(to) + a.verb(to, ' تبعتها', ' يبعتها')), 'flat')]);
       return { title: 'طلب انسحاب', sub: a.bits([name, 'دفع ' + a.money(p.paid, p.currency)]) };
     }
-    a.add(v, [p.over ? a.note('alert', 'المجموعة هتبقى ' + p.count + ' طالب، أكتر من المعتاد.') : null, r.kind === 'enroll' ? a.card([a.kv('المجموعة', a.ltr(p.batch_id)), a.kv('الكورس', courseOf(p.batch_id)), a.kv('هيبقى رقم', String(p.count))]) : null, div('lbl', 'الرسالة اللي هتتبعت (تقدر تعدّلها)'), text, btns(ok('موافق', function () { return { message: text.get() }; }), no()), r.kind === 'enroll' ? a.card(li(ic('idcard', 26), 'بعد الموافقة', 'كارت الـ ID بيتعمل لوحده، ويروح لـ ' + a.her() + ' تبعته'), 'flat') : null]);
+    a.add(v, [p.over ? a.note('alert', 'المجموعة هتبقى ' + p.count + ' طالب، أكتر من المعتاد.') : null, r.kind === 'enroll' ? a.card([a.kv('المجموعة', a.ltr(p.batch_id)), a.kv('الكورس', courseOf(p.batch_id)), a.kv('هيبقى رقم', String(p.count))]) : null, div('lbl', 'الرسالة اللي هتتبعت (تقدر تعدّلها)'), text, btns(ok('موافق', function () { return { message: text.get() }; }), no()), r.kind === 'enroll' ? a.card(li(ic('idcard', 26), 'بعد الموافقة', 'كارت الـ ID بيتعمل لوحده، ويروح لـ ' + a.who(to) + a.verb(to, ' تبعته', ' يبعته')), 'flat') : null]);
     return { title: KINDS[r.kind], sub: a.bits([named(p.title), sub]) };
   }
 
