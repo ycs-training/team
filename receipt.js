@@ -1,4 +1,4 @@
-/* Writes the receipt values on the approved blank design and makes a one-page A5 PDF on the phone. */
+/* Writes the values on the approved blank designs (receipt, certificate, student card) and makes the PDF on the phone. */
 (function () {
   'use strict';
   var NAVY = '#0A1F44', GOLD = '#D8C08A';
@@ -116,20 +116,59 @@
     });
   }
 
-  function pdf(canvas, w, h) {
-    var jpg = atob(canvas.toDataURL('image/jpeg', 0.92).split(',')[1]);
+  /* Student ID card, approved 2026-12-25: 1011 x 638 units, drawn at twice that. Front and back. */
+  function drawCard(r, assets) {
+    return Promise.all([picture(assets.front), picture(assets.back), r.photo ? picture(r.photo) : null]).then(function (got) {
+      return [0, 1].map(function (side) {
+        var c = document.createElement('canvas'), x = c.getContext('2d');
+        c.width = 2022; c.height = 1276;
+        x.drawImage(got[side], 0, 0, 2022, 1276);
+        x.scale(2, 2);
+        /* One line of Arial in a box of the approved design: it gets smaller until it fits, never below 18. */
+        var line = function (s, left, top, size, high, max, bold, color, space, shade) {
+          var wide = function () { x.font = (bold ? 'bold ' : '') + size + 'px Arial, sans-serif'; return x.measureText(s).width + space * s.length; };
+          while (wide() > max && size > 18) size--;
+          var y = top + (high * size - 1.117 * size) / 2 + 0.905 * size, put = function (dy, ink) { x.fillStyle = ink; var at = left; s.split('').forEach(function (ch) { x.fillText(ch, at, y + dy); at += x.measureText(ch).width + space; }); };
+          if (shade) { put(3, '#6e5a2c'); put(-1, '#fff6dc'); }
+          if (space) put(0, color); else { x.fillStyle = color; x.fillText(s, left, y); }
+        };
+        if (side) line(r.number, 58, 568, 30, 1.15, 560, false, '#D8C08A', 0);
+        else {
+          if (got[2]) {
+            var w = 214, h = 266, k = Math.max(w / got[2].width, h / got[2].height);
+            x.save(); x.beginPath(); x.roundRect(737, 59, w, h, 11); x.clip();
+            x.drawImage(got[2], 737 + (w - got[2].width * k) / 2, 59 + (h - got[2].height * k) / 2, got[2].width * k, got[2].height * k); x.restore();
+          }
+          line(r.name, 56, 312, 76, 1.2, 660, true, '#FFFFFF', 0);
+          line(r.course, 58, 408, 34, 1.15, 640, false, '#F4EBD6', 0);
+          line(r.number, 56, 470, 46, 1.25, 660, true, '#D8C08A', 6, true);
+          line(r.issued, 252, 553, 28, 1.15, 400, false, '#F4EBD6', 0);
+        }
+        if (r.trial) {
+          x.save(); x.translate(430, 330); x.rotate(-20 * Math.PI / 180); x.globalAlpha = 0.3; x.fillStyle = '#FFFFFF'; x.textAlign = 'center';
+          x.font = 'bold 150px Arial, sans-serif'; x.fillText('SAMPLE', 0, 0); x.restore();
+        }
+        return c;
+      });
+    });
+  }
+
+  /* One page for every canvas. w and h in points. */
+  function pdf(list, w, h) {
+    list = [].concat(list);
     var page = 'q ' + w + ' 0 0 ' + h + ' 0 0 cm /I Do Q';
-    var parts = [
-      '<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
-      '<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + w + ' ' + h + ']/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>',
-      '<</Type/XObject/Subtype/Image/Width ' + canvas.width + '/Height ' + canvas.height + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>\nstream\n' + jpg + '\nendstream',
-      '<</Length ' + page.length + '>>\nstream\n' + page + '\nendstream'
-    ];
+    var parts = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[' + list.map(function (_, i) { return 3 + i * 3 + ' 0 R'; }).join(' ') + ']/Count ' + list.length + '>>'];
+    list.forEach(function (canvas, i) {
+      var jpg = atob(canvas.toDataURL('image/jpeg', 0.92).split(',')[1]), no = 3 + i * 3;
+      parts.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + w + ' ' + h + ']/Resources<</XObject<</I ' + (no + 1) + ' 0 R>>>>/Contents ' + (no + 2) + ' 0 R>>',
+        '<</Type/XObject/Subtype/Image/Width ' + canvas.width + '/Height ' + canvas.height + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>\nstream\n' + jpg + '\nendstream',
+        '<</Length ' + page.length + '>>\nstream\n' + page + '\nendstream');
+    });
     var out = '%PDF-1.4\n', at = [];
     parts.forEach(function (p, i) { at.push(out.length); out += (i + 1) + ' 0 obj\n' + p + '\nendobj\n'; });
     var xref = out.length;
-    out += 'xref\n0 6\n0000000000 65535 f \n' + at.map(function (n) { return ('000000000' + n).slice(-10) + ' 00000 n \n'; }).join('')
-      + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
+    out += 'xref\n0 ' + (parts.length + 1) + '\n0000000000 65535 f \n' + at.map(function (n) { return ('000000000' + n).slice(-10) + ' 00000 n \n'; }).join('')
+      + 'trailer\n<</Size ' + (parts.length + 1) + '/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
     var bytes = new Uint8Array(out.length);
     for (var i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i);
     return bytes;
@@ -149,6 +188,14 @@
     make: function (r, assets) {
       return draw(r, assets).then(function (c) {
         return { preview: c.toDataURL('image/jpeg', 0.7), file: new File([pdf(c, 419.53, 595.28)], r.number + '.pdf', { type: 'application/pdf' }) };
+      });
+    },
+    /* One PDF with both sides at the real size of a card, and both sides as pictures for WhatsApp. */
+    card: function (r, assets) {
+      return drawCard(r, assets).then(function (c) {
+        return Promise.all(c.map(function (x, i) { return new Promise(function (ok) { x.toBlob(function (b) { ok(new File([b], r.number + (i ? ' back' : ' front') + '.jpg', { type: 'image/jpeg' })); }, 'image/jpeg', 0.92); }); })).then(function (pics) {
+          return { preview: c[0].toDataURL('image/jpeg', 0.85), back: c[1].toDataURL('image/jpeg', 0.85), pictures: pics, file: new File([pdf(c, 242.65, 153.07)], r.number + '.pdf', { type: 'application/pdf' }) };
+        });
       });
     },
     certificate: function (r, assets, print) {

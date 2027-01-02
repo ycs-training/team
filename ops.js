@@ -1,145 +1,164 @@
-/* Customers, follow-up, payments and approvals. Used by app.js. No data, price or reply text lives in this public file. */
+/* YCS - Training team app: customers, follow-up, payments, receipts. No data, price or reply text lives in this public file. */
 window.YCSOps = function (a) {
   'use strict';
-  var el = a.el, btn = a.btn, say = a.say, send = a.send, state = a.state;
+  var el = a.el, div = a.div, btn = a.btn, btns = a.btns, t = a.t, m = a.m, tag = a.tag, li = a.li, av = a.av, ic = a.ic, state = a.state, d = a.d, g = a.g;
 
   var STAGES = {
     'New Lead': 'جديد', 'Contacted': 'اتبعتله أول رد', 'Interested': 'مهتم', 'Follow-up': 'بيفكر', 'Ready to Register': 'عايز يسجل',
     'Waiting for Batch': 'مستني باتش', 'Registered': 'مسجّل', 'Lost': 'اتقفل'
   };
-  var OUTCOMES = [['interested', 'مهتم وبيسأل'], ['thinking', 'بيفكر'], ['join', 'عايز يسجل'], ['waiting', 'مستني باتش يفتح'], ['lost', 'مش هيكمل'], ['stop', 'طلب ما نكلموش تاني']];
+  /* the five buttons above the list, and which recorded stages each one holds */
+  var GROUPS = { fresh: ['جديد', 'late', ['New Lead', 'Contacted']], warm: ['مهتم', 'gold', ['Interested', 'Ready to Register', 'Waiting for Batch']], think: ['بيفكر', '', ['Follow-up']], paid: ['مسجّل', 'ok', ['Registered']], lost: ['اتقفل', '', ['Lost']] };
+  var OUTCOMES = [['interested', 'مهتم وبيسأل'], ['thinking', 'بيفكر'], ['join', 'عايز يسجل'], ['waiting', 'مستني باتش'], ['lost', 'مش هيكمل'], ['stop', 'طلب ما نكلموش']];
+  var DAYS = { interested: 3, thinking: 3, join: 1, waiting: 30 };
   var REASONS = {
     'Price': 'السعر', 'Schedule / timing': 'المواعيد', 'Location / delivery': 'المكان أو أونلاين وأوفلاين', 'Level or fit': 'المستوى مش مناسب',
-    'Chose another provider': 'اختار مكان تاني', 'Not a real inquiry': 'مش استفسار حقيقي', 'Not offered': 'مش بنقدمه', 'Other': 'سبب تاني', 'Asked not to be contacted': 'طلب ما نكلموش تاني',
-    'No response': 'مردش', 'Withdrew (refunded)': 'انسحب ورجعله فلوسه'
+    'Chose another provider': 'اختار مكان تاني', 'Not a real inquiry': 'مش استفسار حقيقي', 'Not offered': 'مش بنقدمه', 'Other': 'سبب تاني', 'Asked not to be contacted': 'طلب ما نكلموش',
+    'No response': 'مردش', 'Withdrew (refunded)': 'انسحب ورجعله فلوسه', 'Batch cancelled by YCS': 'المجموعة اتلغت'
   };
+  var SOURCES = { 'WhatsApp Business': 'WhatsApp', 'Referral': 'ترشيح', 'Alumni': 'خريج', 'Phone / walk-in': 'تليفون أو زيارة', 'Other': 'تاني' };
+  var METHODS = { 'Mobile wallet': 'محفظة', 'Bank transfer': 'تحويل بنكي' };
   var KINDS = { lead: 'عميل جديد', contact: 'رد من عميل', payment: 'دفعة وصلت' };
 
-  function leadOf(id) { return state.data.leads.filter(function (l) { return l.id === id; })[0] || { name: '', course: '' }; }
-  function ltr(text) { return el('bdi', { dir: 'ltr', text: text }); }
-  function line(name, value) {
-    return value ? el('div', {}, [el('span', { 'class': 'meta', text: name + ': ' }), typeof value === 'string' ? el('bdi', { text: value }) : value]) : null;
+  function today() { return d().today; }
+  function one(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
+  function leadOf(id) { return one(d().leads, id) || { id: id, name: '', course: '' }; }
+  function source(s) { return SOURCES[s] || s; }
+  function method(s) { return METHODS[s] || s; }
+  function pairs(list, name) { return list.map(function (x) { return [x, name(x)]; }); }
+  function currency(l) { return l.market === 'SA' ? 'SAR' : 'EGP'; }
+  function phone(l) { return a.ltr('+' + l.phone); }
+  function regOf(id) { return d().registrations.filter(function (r) { return r.lead_id === id && !r.status; })[0]; }
+  function busy(id) { return d().requests.filter(function (r) { return r.status === 'new' && r.lead_id === id; })[0]; }
+  function titleOf(r) {
+    var name = r.data.title || r.data.name || r.data.name_en || leadOf(r.lead_id).name;
+    if (r.kind === 'payment') return 'دفعة من ' + leadOf(r.lead_id).name;
+    return r.kind === 'message' ? name : (KINDS[r.kind] || a.batches.KINDS[r.kind]) + ': ' + a.batches.named(name);
   }
-  function money(amount, currency) { return ltr(String(amount).replace(/\B(?=(\d{3})+(\.|$))/g, ',') + ' ' + currency); }
-  var n = 0;
-  function field(name, input) {
-    input.id = 'f' + (++n);
-    return el('div', {}, [el('label', { 'for': input.id, text: name }), input]);
+  function wa(to, text) { window.open('https://wa.me/' + to + '?text=' + encodeURIComponent(text || ''), '_blank', 'noopener'); }
+  function groupOf(l) { return Object.keys(GROUPS).filter(function (k) { return GROUPS[k][2].indexOf(l.stage) > -1; })[0] || 'fresh'; }
+  function gone(v) { v.appendChild(a.empty('دي اتعملت قبل كده، أو مش موجودة')); return { title: 'مش موجودة' }; }
+  /* What was sent back opens again with everything already written in it. */
+  function again(r) {
+    var p = r.data, x = { replaces: r.id };
+    if (r.kind === 'payment') return a.go('payment', { leadId: r.lead_id, old: p, replaces: r.id });
+    if (r.kind === 'message') return a.go('message', { leadId: r.lead_id, batchId: p.batch_id, text: p.message, title: p.title, replaces: r.id });
+    if (r.kind === 'enroll') return a.send('submit', { kind: 'dismiss', replaces: r.id }, '', function () { a.go('addStudents', p.batch_id); });
+    a.go(r.kind, Object.assign(x, { id: p.session_id || p.student_id || r.lead_id, states: p.states, ids: p.ids, link: p.link, note: p.note }));
   }
-  function select(options, value) {
-    var s = el('select', {}, options.map(function (o) {
-      return typeof o === 'string' ? el('option', { value: o, text: o }) : el('option', { value: o[0], text: o[1] });
+
+  /* ---------- a new customer ---------- */
+
+  function leadForm(v) {
+    var name = a.field('الاسم', a.input({ autocomplete: 'off' })), tel = a.field('رقم الموبايل', a.input({ type: 'tel', dir: 'ltr', autocomplete: 'off', style: 'text-align:right' }), a.paste(function () { return tel; }));
+    var where = a.seg([['Online', 'أونلاين'], ['Offline', 'أوفلاين']], 'Online', 'أونلاين ولا أوفلاين'), type = a.seg(['Group', 'Private'], 'Group', 'النوع');
+    var market = a.seg([['EG', 'مصر'], ['SA', 'السعودية']], 'EG', 'البلد', function (x) { where.hidden = x === 'SA'; });
+    var from = a.chips(pairs(d().lists.sources, source), null, 'جه منين'), course = a.chips(a.batches.courses().concat([['', 'لسه']]), null, 'الكورس'), note = a.extra('ملاحظة');
+    /* A Saudi number chooses the country by itself. */
+    tel.input.addEventListener('input', function () { var n = tel.get().replace(/\D/g, ''); if (/^(00)?966/.test(n) || /^05\d/.test(n)) { market.set('SA'); where.hidden = true; } else if (/^(00)?20|^01/.test(n)) { market.set('EG'); where.hidden = false; } });
+    type.classList.add('grow'); where.classList.add('grow');
+    a.add(v, [tel, name, market, div('lbl', 'جه منين'), from, div('lbl', 'الكورس'), course, div('row', [type, where]), note, btns(btn('سجّليها', 'p', function () {
+      if (!from.get()) return a.say('اختاري جه منين');
+      if (course.get() === null) return a.say('اختاري الكورس، أو «لسه»');
+      a.send('submit', { kind: 'lead', name: name.get(), phone: tel.get(), market: market.get(), source: from.get(), course: course.get(), format: type.get(), delivery: where.get(), note: note.get() }, 'اتسجل، والرد عليه أول حاجة عليكي', function () {
+        state.focus = d().leads[0].id; a.home();
+      });
+    }, 'check')), m('بعدها: رسالة الترحيب تبقى أول حاجة عليكي', 'center')]);
+    return { title: 'عميل جديد', sub: 'كله تقريبا بالضغط' };
+  }
+
+  /* ---------- what the customer said ---------- */
+
+  function days() { return [[a.addDays(today(), 1), 'بكرة'], [a.addDays(today(), 3), 'بعد 3 أيام'], [a.addDays(today(), 7), 'بعد أسبوع']]; }
+  function contact(l) {
+    var when = a.dayPick(days(), a.addDays(today(), 3), 'نكلمه تاني إمتى', { min: today() }, function () { show(); }), said = null, field = el('b', {}, '');
+    var box = div('stack s', [div('lbl', 'نكلمه تاني إمتى'), div('field', [ic('cal', 24), div('grow', [el('span', { 'class': 'k', text: 'التطبيق حدده لوحده' }), field])]), when]);
+    var course = a.chips(a.batches.courses(), l.course || null, 'الكورس'), why = a.chips(d().lists.lostReasons.map(function (r) { return [r, REASONS[r]]; }), null, 'السبب'), note = a.extra('ملاحظة');
+    var more = l.course ? el('button', { type: 'button', 'class': 'chip', text: 'تغيير الكورس', click: function () { all.hidden = false; few.hidden = true; } }) : null;
+    var few = div('chips', [l.course ? el('span', { 'class': 'chip', 'aria-pressed': 'true' }, [ic('check', 15, 3), a.bdi(l.course)]) : null, more]), all = div('', course), reasons = div('stack s', [div('lbl', 'ليه؟'), why]), rest = div('stack s', [div('lbl', 'الكورس'), few, all]);
+    all.hidden = !!l.course; few.hidden = !l.course; reasons.hidden = true; box.hidden = true;
+    function show() { field.textContent = when.get() ? a.dayName(when.get()) : 'اختاري اليوم'; }
+    var pick = a.chips(OUTCOMES, null, 'العميل قال إيه', function (x) {
+      said = x; reasons.hidden = x !== 'lost'; box.hidden = !DAYS[x]; rest.hidden = x === 'stop';
+      if (DAYS[x]) { when.set(a.addDays(today(), DAYS[x])); show(); }
+    });
+    a.sheet('العميل قال إيه؟', [pick, reasons, box, rest, note, btns(btn('سجّلي', 'p', function () {
+      if (!said) return a.say('اختاري قال إيه الأول');
+      if (said === 'lost' && !why.get()) return a.say('اختاري السبب');
+      a.send('submit', { kind: 'contact', leadId: l.id, outcome: said, course: course.get() || '', reason: why.get() || '', next: DAYS[said] ? when.get() : '', note: note.get() }, 'اتسجل', function () { if (said !== 'lost') state.focus = l.id; });
+    }, 'check'))]);
+  }
+
+  /* A customer whose day has come: the approved text, or another day. */
+  function later(l) {
+    var x = a.dayPick(days(), a.addDays(today(), 1), 'نكلمه إمتى', { min: a.addDays(today(), 1) });
+    a.sheet('نكلم ' + l.name + ' إمتى؟', [x, btns(btn('أجّلي', 'p', function () { a.send('follow', { id: l.id, ok: false, next: x.get() }, 'اتأجلت', a.home); }, 'clock'))]);
+  }
+  function follow(f) {
+    var l = leadOf(f.id);
+    if (!f.message) {
+      var x = a.dayPick([[a.addDays(today(), 7), 'بعد أسبوع'], [a.addDays(today(), 14), 'بعد أسبوعين']], null, 'نكلمه إمتى', { min: a.addDays(today(), 1) });
+      return [a.note('clock', 'مستني باتش يفتح. حددي ميعاد تاني.'), x, btns(btn('احفظي الميعاد', 'p', function () { a.send('follow', { id: f.id, ok: false, next: x.get() }, 'اتأجلت', a.home); }, 'check'), btn('العميل رد', '', function () { contact(l); }, 'chat'))];
+    }
+    return [f.step === 'close' ? a.note('alert', 'مردش بعد 3 متابعات. دي آخر رسالة والموضوع هيتقفل.') : null, div('bubble', f.message),
+      btns(btn('هبعتها', 'p', function () { a.send('follow', { id: f.id, ok: true }, 'الرسالة جاهزة، ابعتيها على واتساب', function () { state.focus = f.id; a.home(); }); }, 'send'), btn('أجّلي', '', function () { later(l); }, 'clock')),
+      btns(btn('العميل رد', 's', function () { contact(l); }, 'chat'))];
+  }
+
+  /* ---------- a registration from the link ---------- */
+
+  /* A picture kept on the Google side, asked for once. */
+  function picture(id) {
+    var key = 'i' + id;
+    if (state.cache[key]) return Promise.resolve(state.cache[key]);
+    return a.call('image', { id: id }).then(function (out) {
+      if (!out.ok || !/^data:image\/jpeg;base64,/.test(out.image)) throw new Error(out.error || 'image');
+      return (state.cache[key] = out.image);
+    });
+  }
+  /* The photo he sent for his card. It is a public form, so she sees it before it goes on a card. */
+  function faceRow(r, skip) {
+    var img = el('img', { alt: 'صورته', style: 'width:66px;height:82px;border-radius:10px;object-fit:cover;flex:none;background:var(--track)' }), text = m('هتتحط على كارت الـ ID بتاعه');
+    picture(r.data.photo_id).then(function (x) { img.src = x; }, function () { text.textContent = 'الصورة ما فتحتش. اتأكدي من النت'; });
+    var b = el('button', { type: 'button', 'class': 'chip', 'aria-pressed': 'false', click: function () { skip.on = !skip.on; b.setAttribute('aria-pressed', String(skip.on)); img.style.opacity = skip.on ? '.3' : ''; text.textContent = skip.on ? 'الكارت هيتعمل من غير صورة' : 'هتتحط على كارت الـ ID بتاعه'; } }, 'من غير الصورة دي');
+    return div('row', [img, div('grow stack s', [div('', [t('صورته'), text]), div('chips', b)])]);
+  }
+  function signup(r, short) {
+    var p = r.data, skip = { on: false };
+    return [div('between', [r.lead_id ? tag('عميل عندنا قبل كده', 'gold') : tag('عميل جديد، مش مكرر', 'ok'), short ? null : a.turn('دورك', true)]), short ? null : div('big', a.ltr(p.name_en)), m(a.bits([phone(p), p.market === 'SA' ? 'السعودية' : 'مصر'])),
+      div('', [a.kv('الكورس', p.course), a.kv('النوع', p.format + ' · ' + (p.delivery === 'Offline' ? 'أوفلاين' : 'أونلاين')), a.kv('جه منين', source(p.source)), a.kv('ملاحظة', p.note)]), p.photo_id ? faceRow(r, skip) : null,
+      btns(btn('البيانات تمام، سجّليه', 'p', function () {
+        a.send('decide', { id: r.id, ok: true, nophoto: skip.on }, 'اتسجل، والرد عليه جاهز', function () { var l = d().leads.filter(function (x) { return x.phone === p.phone; })[0]; state.focus = l ? l.id : ''; a.home(); });
+      }, 'check')),
+      btns(btn('ناقص حاجة', 's', function () { missing(r); }, 'edit'), btn('اقفلي الطلب', 's', function () {
+        a.batches.sure('تقفلي الطلب؟', 'لو مكرر أو مش جد. هيتقفل من غير ما يتسجل.', 'اقفليه', function () { a.send('decide', { id: r.id, ok: false }, 'اتقفل', a.home); });
+      }, 'x'))];
+  }
+  /* The message is built from the approved text: its first line, the lines chosen, and the customer's link. */
+  function missing(r) {
+    var p = r.data, parts = p.fix.split('\n\n'), link = parts.pop(), lines = parts.join('\n').split('\n'), asks = lines.filter(function (x) { return /^\d\)/.test(x); }).map(function (x) { return x.replace(/^\d\)\s*/, ''); }), head = lines.filter(function (x) { return !/^\d\)/.test(x); }).join('\n');
+    asks.push(p.market === 'SA' ? 'Group أو Private' : 'Group ولا Private');
+    var on = {}, text = a.area(p.fix, 'الرسالة'), chips = div('chips', asks.map(function (x, i) {
+      var b = el('button', { type: 'button', 'class': 'chip', 'aria-pressed': 'false', click: function () {
+        on[i] = !on[i]; b.setAttribute('aria-pressed', String(on[i])); b.replaceChildren(); a.add(b, [on[i] ? ic('check', 15, 3) : null, x.replace(/\s*\(.*/, '')]);
+        var chosen = asks.filter(function (_, k) { return on[k]; });
+        text.value = chosen.length ? head + '\n' + chosen.map(function (c) { return '• ' + c; }).join('\n') + '\n\n' + link : p.fix;
+        text.dispatchEvent(new Event('input', { bubbles: true }));
+      } }, x.replace(/\s*\(.*/, ''));
+      return b;
     }));
-    if (value) s.value = value;
-    return s;
+    a.sheet('ناقص إيه؟', [m('دوسي على الناقص، والرسالة تتكتب لوحدها'), chips, div('lbl', 'هتتبعت كده'), text, div('row m', [ic('edit', 18), 'تقدري تعدّلي النص قبل الإرسال']), btns(btn('جهّزي الرسالة', 'p', function () {
+      a.send('decide', { id: r.id, ok: false, fix: true, message: text.value }, 'الرسالة جاهزة عليكي، ابعتيها', function () { state.focus = 'T-' + r.id.slice(2); a.home(); });
+    }, 'chat'))]);
   }
-  function input(props, value) { var i = el('input', props); i.value = value || ''; return i; }
-  function area(value, name) { var t = el('textarea', { 'aria-label': name || 'النص' }); t.value = value || ''; return t; }
-  function open(form) { state.form = form; a.render(); window.scrollTo(0, 0); }
-  function wa(phone, text) { window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(text), '_blank', 'noopener'); }
-
-  /* ---------- forms (assistant) ---------- */
-
-  /* The owner corrects a payment that is already approved. */
-  function fixForm(view) {
-    var f = state.form, d = state.data, p = d.payments.filter(function (x) { return x.id === f.paymentId; })[0], lead = leadOf(p.lead_id);
-    var card = el('div', { 'class': 'card' }), add = function (node) { card.appendChild(node); return node; };
-    var amount = input({ inputmode: 'decimal', dir: 'ltr', autocomplete: 'off' }, p.amount), method = select(d.lists.methods[lead.market], p.method), day = input({ type: 'date', max: d.today }, p.paid_on), why = area('');
-    var waiting = d.tasks.some(function (t) { return t.payment_id === p.id && t.status === 'open'; });
-    var message = area(d.fixText[lead.market].replace('{name}', lead.name.split(' ')[0]));
-    view.appendChild(el('h2', { text: 'تصحيح دفعة: ' + lead.name }));
-    add(line('المسجل دلوقتي', money(p.amount, p.currency))); add(line('الإيصال', ltr(p.receipt_no)));
-    add(field('المبلغ الصح (' + (lead.market === 'SA' ? 'ريال' : 'جنيه') + ')', amount)); add(field('طريقة الدفع', method)); add(field('تاريخ الدفع', day)); add(field('سبب التصحيح', why));
-    if (waiting) add(el('div', { 'class': 'meta', text: 'الإيصال لسه ما اتبعتش للعميل، فهيتبعت له المتصحح على طول.' }));
-    else add(field('الرسالة اللي هتتبعت للعميل مع الإيصال المتصحح', message));
-    add(el('div', { 'class': 'warn', text: 'الإيصال بيفضل بنفس رقمه، والتصحيح والسبب بيتسجلوا.' }));
-    add(el('div', { 'class': 'row' }, [
-      btn('احفظ التصحيح', 'main', function () {
-        send('fixPayment', { id: p.id, amount: amount.value, method: method.value, paid_on: day.value, note: why.value, message: message.value }, 'الدفعة اتصححت', function () { state.form = null; });
-      }),
-      btn('رجوع', '', function () { state.form = null; a.render(); })
-    ]));
-    view.appendChild(card);
+  function signupScreen(v, id) {
+    var r = one(d().requests, id);
+    if (!r || r.status !== 'new') return gone(v);
+    a.add(v, [a.hero(signup(r)), a.card(li(ic('send', 26), 'بعد التسجيل', 'رسالة الرد تبقى جاهزة في «اللي عليكي»'), 'flat')]);
+    return { title: 'طلب من اللينك', sub: 'وصل ' + a.when(r.created_at, today()) };
   }
 
-  function formView(view) {
-    if (state.form.kind === 'fixPayment') return fixForm(view);
-    if (!KINDS[state.form.kind]) return batches.formView(view);
-    var f = state.form, old = f.old || {}, d = state.data, today = d.today;
-    var lead = f.leadId ? leadOf(f.leadId) : null;
-    var card = el('div', { 'class': 'card' });
-    var add = function (node) { card.appendChild(node); return node; };
-    var get;
-    var courses = [['', 'لسه مش محدد']].concat(d.lists.courses);
-    view.appendChild(el('h2', { text: KINDS[f.kind] + (lead ? ': ' + lead.name : '') }));
-
-    if (f.kind === 'lead') {
-      var name = input({ autocomplete: 'off' }, old.name);
-      var phone = input({ type: 'tel', dir: 'ltr', autocomplete: 'off' }, old.phone && '+' + old.phone);
-      var market = select([['EG', 'مصر'], ['SA', 'السعودية']], old.market);
-      var source = select(d.lists.sources, old.source);
-      var course = select(courses, old.course);
-      var format = select([['Group', 'Group، جماعي'], ['Private', 'Private، فردي']], old.format);
-      var delivery = select([['Online', 'أونلاين'], ['Offline', 'أوفلاين']], old.delivery);
-      var note = area(old.note);
-      add(field('الاسم', name)); add(field('البلد', market)); add(field('رقم الموبايل', phone)); add(field('جه منين', source));
-      add(field('الكورس', course)); add(field('نوع التدريب', format));
-      var where = add(field('أونلاين ولا أوفلاين', delivery)); add(field('ملاحظة (لو فيه)', note));
-      var sync = function () { where.hidden = market.value === 'SA'; };
-      market.addEventListener('change', sync); sync();
-      get = function () { return { name: name.value, phone: phone.value, market: market.value, source: source.value, course: course.value, format: format.value, delivery: delivery.value, note: note.value }; };
-    }
-
-    if (f.kind === 'contact') {
-      var outcome = select(OUTCOMES, old.outcome);
-      var course2 = select(courses, old.course || lead.course);
-      var reason = select(d.lists.lostReasons.map(function (r) { return [r, REASONS[r]]; }), old.reason);
-      var next = input({ type: 'date', min: today }, old.next);
-      var note2 = area(old.note);
-      add(field('العميل قال إيه', outcome)); add(field('الكورس', course2));
-      var why = add(field('السبب', reason));
-      var when = add(field('نكلمه تاني إمتى (سيبها فاضية والتطبيق يحددها)', next));
-      add(field('ملاحظة (لو فيه)', note2));
-      var sync2 = function () { why.hidden = outcome.value !== 'lost'; when.hidden = outcome.value === 'lost' || outcome.value === 'stop'; };
-      outcome.addEventListener('change', sync2); sync2();
-      get = function () { return { outcome: outcome.value, course: course2.value, reason: reason.value, next: when.hidden ? '' : next.value, note: note2.value }; };
-    }
-
-    if (f.kind === 'payment') {
-      var reg = d.registrations.filter(function (r) { return r.lead_id === lead.id && !r.status; })[0];
-      var nameEn = input({ dir: 'ltr', autocomplete: 'off' }, old.name_en || lead.name_en);
-      var course3 = select(courses, old.course || lead.course);
-      var amount = input({ inputmode: 'decimal', dir: 'ltr', autocomplete: 'off' }, old.amount);
-      var method = select(d.lists.methods[lead.market], old.method);
-      var day = input({ type: 'date', max: today }, old.paid_on || today);
-      var file = el('input', { type: 'file', accept: 'image/*' });
-      var note3 = area(old.note);
-      if (reg) {
-        var paid = d.payments.filter(function (p) { return p.registration_id === reg.id; });
-        add(line('الكورس', reg.course)); add(line('الباقي عليه', money(paid[0].remaining, reg.currency)));
-      } else {
-        add(field('الاسم بالإنجليزي، زي ما هيظهر في الإيصال والشهادة', nameEn)); add(field('الكورس', course3));
-      }
-      add(field('المبلغ اللي وصل (' + (lead.market === 'SA' ? 'ريال' : 'جنيه') + ')', amount)); add(field('طريقة الدفع', method));
-      add(field('تاريخ الدفع', day)); add(field('صورة التحويل', file)); add(field('ملاحظة (لو فيه)', note3));
-      get = function () {
-        return shrink(file.files[0]).then(function (img) {
-          return { name_en: nameEn.value, course: course3.value, amount: amount.value, method: method.value, paid_on: day.value, image: img, note: note3.value };
-        });
-      };
-    }
-
-    card.appendChild(el('div', { 'class': 'row' }, [
-      btn(f.kind === 'payment' ? 'ابعت للـ CEO' : 'سجّل', 'main', function () {
-        Promise.resolve(get()).then(function (values) {
-          values.kind = f.kind; values.leadId = f.leadId || ''; values.replaces = f.replaces || '';
-          send('submit', values, f.kind === 'payment' ? 'اتبعت، مستني موافقة رئيس مجلس الإدارة' : 'اتسجل', function () { state.form = null; });
-        }).catch(function () { say('الصورة مش راضية تفتح، جرب صورة تانية'); });
-      }),
-      btn('رجوع', '', function () { state.form = null; a.render(); })
-    ]));
-    view.appendChild(card);
-  }
+  /* ---------- a payment ---------- */
 
   /* A transfer screenshot becomes a small readable picture that fits in the sheet. */
   function shrink(file) {
@@ -163,224 +182,320 @@ window.YCSOps = function (a) {
       img.src = url;
     });
   }
+  function two(v) { return String(Math.round(v * 100) / 100); }
+
+  function paymentForm(v, f) {
+    var l = leadOf(f.leadId), old = f.old || {}, reg = regOf(f.leadId), cur = currency(l);
+    if (!l.name) return gone(v);
+    var amount = a.field('المبلغ بالـ' + a.cur(cur), a.input({ inputmode: 'decimal', dir: 'ltr', autocomplete: 'off' }, old.amount), null, 'num'), sums = div(''), name = a.field('الاسم بالإنجليزي، للإيصال والشهادة', a.input({ dir: 'ltr', autocomplete: 'off' }, old.name_en || l.name_en));
+    /* The usual amounts by one press; any other amount that really arrived is typed as it is. */
+    function offer(c) {
+      var list = [], price = Number(l.format === 'Group' ? d().prices[c + ' ' + cur] : 0);
+      if (reg) list = Number(reg.left) > 0 ? [[reg.left, 'الباقي كله']] : [];
+      else if (price) list = [[two(price / 10), 'العربون ' + a.num(two(price / 10))], [String(price), 'المبلغ كامل ' + a.num(price)]];
+      var known = list.some(function (x) { return x[0] === amount.get(); });
+      sums.replaceChildren();
+      if (!list.length) return;
+      if (!known && !old.amount) amount.set(reg ? reg.left : '');
+      sums.appendChild(a.chips(list.concat([['', 'مبلغ تاني']]), known || !old.amount ? amount.get() || null : '', 'المبلغ', function (x) { amount.set(x); if (!x) amount.input.focus(); }));
+    }
+    var course = a.chips(a.batches.courses(), old.course || l.course || null, 'الكورس', offer);
+    var how = a.chips(pairs(d().lists.methods[l.market], method), old.method || null, 'إزاي'), day = a.dayPick([[today(), 'النهاردة'], [a.addDays(today(), -1), 'امبارح']], old.paid_on || today(), 'إمتى', { max: today() });
+    var file = a.filePick('صورة التحويل', 'دوسي عشان ترفعيها', 'image/*'), note = a.extra('ملاحظة', old.note);
+    offer(reg ? reg.course : course.get());
+    a.add(v, [a.card(a.rail(['تسجيلك', 'تأكيد الـ CEO', 'الإيصال'], 0)), reg ? (Number(reg.left) > 0 ? a.shown('الباقي عليه', a.money(reg.left, cur)) : a.note('alert', 'العميل ده دافع المبلغ كامل. لو وصل منه مبلغ تاني، سجّليه زي ما وصل.')) : [name, div('lbl', 'الكورس'), course], div('lbl', 'وصل كام؟'), amount, sums, m('اكتبي اللي وصل بالظبط، حتى لو أقل أو أكتر من المطلوب'), div('lbl', 'إزاي؟'), how, div('lbl', 'إمتى؟'), day, file, note,
+      btns(btn('ابعتي للـ CEO', 'p', function () {
+        if (!how.get()) return a.say('اختاري وصلت إزاي');
+        shrink(file.input.files[0]).then(function (img) {
+          a.send('submit', { kind: 'payment', leadId: l.id, replaces: f.replaces || '', name_en: name.get(), course: reg ? reg.course : course.get(), amount: amount.get(), method: how.get(), paid_on: day.get(), image: img, note: note.get() }, 'اتبعتت، مستنية تأكيد الـ CEO', function () {
+            var under = state.stack[state.stack.length - 2]; a.leave(under && under[0] === 'payer' ? 2 : 1);
+          });
+        }, function () { a.say('الصورة مش راضية تفتح، جرّبي صورة تانية'); });
+      }, 'send'))]);
+    return { title: 'دفعة من ' + l.name, sub: a.bits([reg ? reg.course : l.course, l.format]) };
+  }
+  function canPay(l) { return l.stage !== 'Lost' && !busy(l.id); }
+  function owes(l) { var r = regOf(l.id); return !r || Number(r.left) > 0; }
+  function payerScreen(v) {
+    var box = a.field('دوّري بالاسم أو الرقم', a.input({ type: 'search' }), ic('search')), out = div('stack');
+    var fill = function () {
+      var list = found(box.get()).filter(canPay);
+      out.replaceChildren(list.length ? a.card(list.slice(0, 40).map(function (l) {
+        var r = regOf(l.id);
+        return li(av(a.letter(l.name)), l.name, a.bits([l.course, !r ? '' : Number(r.left) > 0 ? 'باقي ' + a.num(r.left) : 'دفع كامل']), null, function () { a.go('payment', { leadId: l.id }); });
+      }), 'flat') : a.empty('مفيش عميل بالاسم أو الرقم ده'));
+    };
+    box.input.addEventListener('input', fill);
+    a.add(v, [box, out]); fill();
+    return { title: 'الدفعة من مين؟', sub: 'اختاري العميل' };
+  }
+
+  /* ---------- the owner's side of a payment ---------- */
+
+  function photo(id) {
+    var box = div('white', [div('between', [m('صورة التحويل'), ic('eye', 20)])]), shot = null;
+    var put = function (src) { if (shot) shot.remove(); shot = el('img', { 'class': 'shot', src: src, alt: 'صورة التحويل', style: 'margin-top:8px;max-height:60vh;object-fit:contain' }); box.appendChild(shot); };
+    var fail = function () { if (shot) shot.remove(); shot = btn('الصورة ما فتحتش، جرّب تاني', 's', load); box.appendChild(shot); };
+    function load() {
+      if (shot) shot.remove(); shot = m('لحظة...'); box.appendChild(shot);
+      picture(id).then(put, fail);
+    }
+    if (state.cache['i' + id]) put(state.cache['i' + id]); else load();
+    return box;
+  }
+  function approve(v, r, close) {
+    var p = r.data, l = leadOf(r.lead_id), reg = regOf(l.id), price = reg ? Number(reg.left) : Number(l.format === 'Group' ? d().prices[p.course + ' ' + p.currency] || 0 : 0), after = reg || price ? two(price - Number(p.amount)) : '';
+    var text = a.area(p.message, 'رسالة التأكيد'), full = p.needPrice ? a.field('سعر الكورس كامل، انت اللي بتحدده', a.input({ inputmode: 'decimal', dir: 'ltr' })) : null;
+    a.add(v, [p.image_id ? photo(p.image_id) : a.note('img', 'من غير صورة تحويل'), a.hero([
+      div('row', [av(a.letter(l.name)), div('grow', [t(l.name), m(a.bits([p.course, method(p.method)]))]), div('money', [a.num(p.amount), el('small', { text: ' ' + a.cur(p.currency) })])]),
+      Number(after) < 0 ? a.note('alert', 'المبلغ ده زيادة ' + a.num(-after) + ' ' + a.cur(p.currency) + ' عن اللي عليه') : null, div('', [after !== '' ? a.kv('الباقي بعدها', Number(after) > 0 ? a.money(after, p.currency) : 'مفيش، دفع كامل') : null, a.kv('تاريخ الدفع', a.near(p.paid_on, today())), a.kv('الاسم في الإيصال', a.ltr(p.name_en)), a.kv('ملاحظة', p.note)]), full,
+      div('between', [m('رسالة التأكيد للعميل'), ic('edit', 18)]), text, a.note('alert', 'أكّد بعد ما تشوف المبلغ في حسابك'),
+      btns(btn('الفلوس وصلت', 'p', function () { a.send('decide', { id: r.id, ok: true, message: text.value, price: full ? full.get() : '' }, 'اتأكدت، والإيصال عند ' + a.her(), close); }, 'check'), btn('رجّعها', '', function () { giveBack(r); }, 'undo'))]),
+    a.card([li(ic('receipt', 26), 'بعد التأكيد', 'الإيصال يتعمل لوحده ويروح لـ ' + a.her()), li(ic('undo', 26), 'لو رجّعتها', 'تكتب السبب، و' + a.her() + ' تشوفه')], 'flat')]);
+    return { title: 'تأكيد دفعة', sub: 'من ' + a.her() + ' · ' + a.when(r.created_at, today()) };
+  }
+  var BACK = { payment: ['المبلغ مش زي اللي في الحساب', 'الفلوس لسه ما وصلتش', 'الصورة مش واضحة'], session: ['الحضور فيه غلط'], homework: ['فيه اسم غلط'], recording: ['اللينك مش شغال'], project: ['الملف مش واصل'] };
+  function giveBack(r) {
+    var why = a.area('', 'السبب');
+    a.sheet('ترجع ليه؟', [m(titleOf(r)), a.chips((BACK[r.kind] || []).concat(['البيانات ناقصة', ['', 'سبب تاني']]), null, 'السبب', function (x) { why.value = x; if (!x) why.focus(); }), why,
+      btns(btn('رجّعها لـ ' + a.her(), 'p', function () { a.send('decide', { id: r.id, ok: false, note: why.value }, 'رجعت', a.work.closeTurn); }, 'undo'))]);
+  }
+
+  /* He corrects a payment he already confirmed. */
+  function fixForm(v, id) {
+    var p = one(d().payments, id), l = p && leadOf(p.lead_id);
+    if (!p) return gone(v);
+    var now = el('b', { style: 'font:700 30px Arial;color:var(--accent)', text: '؟' }), amount = a.field('المبلغ الصح', a.input({ inputmode: 'decimal', dir: 'ltr', autocomplete: 'off', style: 'text-align:right' }, p.amount), ic('edit'));
+    var paint = function () { now.textContent = amount.get() ? a.num(amount.get()) : '؟'; };
+    amount.input.addEventListener('input', paint); paint();
+    var how = a.chips(pairs(d().lists.methods[l.market], method), p.method, 'طريقة الدفع'), day = a.field('تاريخ الدفع', a.input({ type: 'date', max: today() }, p.paid_on), ic('cal')), why = a.area('', 'سبب التصحيح');
+    var waits = d().tasks.some(function (x) { return x.payment_id === p.id && x.status === 'open'; }), text = a.area(d().fixText[l.market].replace('{name}', l.name.split(' ')[0]), 'رسالة العميل');
+    a.add(v, [a.card(div('row', [div('grow center', [m('المسجل'), el('b', { style: 'font:700 30px Arial;text-decoration:line-through;color:var(--muted)', text: a.num(p.amount) })]), ic('chev', 26), div('grow center', [m('الصح'), now])])), amount, div('lbl', 'طريقة الدفع'), how, day, div('lbl', 'سبب التصحيح (لازم)'),
+      a.chips(['اتكتب غلط', 'وصل مبلغ أقل', 'وصل مبلغ أكتر', ['', 'سبب تاني']], null, 'السبب', function (x) { why.value = x; if (!x) why.focus(); }), why, a.note('receipt', 'الإيصال بنفس رقمه، ومكتوب عليه «مصحح». القديم والسبب بيتسجلوا.'),
+      waits ? m('الإيصال لسه ما اتبعتش للعميل، فهيتبعت له المتصحح على طول.') : [div('lbl', 'رسالة العميل مع الإيصال المتصحح'), text],
+      btns(btn('احفظ التصحيح', 'p', function () { a.send('fixPayment', { id: p.id, amount: amount.get(), method: how.get(), paid_on: day.get(), note: why.value, message: text.value }, 'الدفعة اتصححت', function () { a.leave(); }); }, 'check')),
+      a.card(li(ic('send', 26), 'لو الإيصال اتبعت قبل كده', a.her() + ' تلاقي مهمة تبعت المتصحح'), 'flat')]);
+    return { title: 'تصحيح دفعة', sub: a.bits([l.name, a.ltr(p.receipt_no)]) };
+  }
 
   /* ---------- customers ---------- */
 
-  var batches = window.YCSBatches(a, { field: field, select: select, input: input, area: area, line: line, ltr: ltr, open: open, show: show });
-  function kindOf(r) { return KINDS[r.kind] || batches.KINDS[r.kind]; }
-  function titleOf(r) { return kindOf(r) + ': ' + (r.data.title || r.data.name || r.data.name_en || leadOf(r.lead_id).name); }
+  function found(q) {
+    q = q.trim().toLowerCase();
+    var num = q.replace(/\D/g, '').replace(/^0+/, '');
+    return d().leads.filter(function (l) { return !q || l.name.toLowerCase().indexOf(q) > -1 || (num.length > 2 && l.phone.indexOf(num) > -1); });
+  }
+  function nextOf(l) {
+    var b = busy(l.id), r = regOf(l.id);
+    if (b) return b.kind === 'signup' ? 'سجّل من اللينك' : 'مستني الـ CEO';
+    if (r) return Number(r.left) > 0 ? 'باقي ' + a.num(r.left) : '';
+    if (l.stage === 'Lost') return REASONS[l.lost_reason] || l.lost_reason;
+    if (!l.next_follow_up) return l.stage === 'Waiting for Batch' ? 'مستني باتش' : '';
+    return l.next_follow_up < today() ? 'متأخرة' : 'المتابعة ' + a.near(l.next_follow_up, today());
+  }
+  function stageTag(l) { var x = GROUPS[groupOf(l)]; return tag(x[0], x[1]); }
+  function personLine(l) { return li(av(a.letter(l.name)), l.name, a.bits([l.course, nextOf(l)]), stageTag(l), function () { a.go('customer', l.id); }); }
+  function signupLine(r) { return li(av(a.letter(r.data.name_en)), r.data.name_en, 'من اللينك · مستني مراجعتك', tag('جديد', 'late'), function () { a.go('signup', r.id); }); }
 
-  function customersView(view, owner) {
-    var d = state.data;
-    if (!owner) {
-      view.appendChild(el('div', { 'class': 'row' }, [btn('+ عميل جديد', 'fill', function () { open({ kind: 'lead' }); })]));
-      view.appendChild(el('div', { 'class': 'row' }, [btn('انسخ لينك التسجيل العام', 'gold', function () { a.copy(d.joinUrl); })]));
-      var mine = d.requests.filter(function (r) { return r.status === 'rejected'; });
-      var waiting = d.requests.filter(function (r) { return r.status === 'new' && r.kind !== 'signup'; });
-      batches.signups(view);
-      followUps(view);
-      if (mine.length) view.appendChild(el('h2', { text: 'رجعت من رئيس مجلس الإدارة' }));
-      mine.forEach(function (r) {
-        view.appendChild(el('div', { 'class': 'card' }, [
-          el('div', { 'class': 'title', text: titleOf(r) }),
-          el('div', { 'class': 'text', text: r.note }),
-          el('div', { 'class': 'row' }, [
-            /* Everything else is entered again from the batch page, already filled with what is recorded. */
-            !KINDS[r.kind] ? null : btn('عدّل وابعت تاني', 'main', function () { open({ kind: r.kind, leadId: r.lead_id, old: r.data, replaces: r.id }); }),
-            btn('تمام، اقفلها', '', function () { send('submit', { kind: 'dismiss', replaces: r.id }, 'اتقفلت'); })
-          ])
-        ]));
-      });
-      if (waiting.length) view.appendChild(el('h2', { text: 'مستنية موافقة رئيس مجلس الإدارة' }));
-      waiting.forEach(function (r) {
-        view.appendChild(el('div', { 'class': 'card' }, [
-          el('div', { 'class': 'title', text: titleOf(r) }),
-          el('div', { 'class': 'meta', text: 'اتبعتت ' + r.created_at })
-        ]));
-      });
-    }
-    view.appendChild(el('h2', { text: 'العملاء' }));
-    var search = input({ type: 'search', placeholder: 'دوّر بالاسم أو الرقم', 'aria-label': 'بحث' }, state.search);
-    var list = el('div');
+  function customers(v) {
+    var wide = a.wide(), him = a.owner(), all = d().leads, asks = d().requests.filter(function (r) { return r.kind === 'signup' && r.status === 'new'; });
+    var box = a.field(g('دوّري بالاسم أو الرقم', 'دوّر بالاسم أو الرقم'), a.input({ type: 'search' }, state.search), ic('search')), out = div('stack'), main = div('stack grow'), side = null, chosen = null;
+    var tabs = [['', 'الكل ' + all.length]].concat(Object.keys(GROUPS).map(function (k) { return [k, GROUPS[k][0] + ' ' + all.filter(function (l) { return groupOf(l) === k; }).length]; }));
+    var list = function () { return found(state.search).filter(function (l) { return !state.stage || groupOf(l) === state.stage; }); };
+    if (wide) { chosen = one(all, state.pick) || list()[0]; side = div(''); side.style.flex = '0 0 380px'; }
     var fill = function () {
-      state.search = search.value;
-      var q = search.value.trim().toLowerCase(), num = q.replace(/\D/g, '').replace(/^0+/, '');
-      var found = d.leads.filter(function (l) { return !q || l.name.toLowerCase().indexOf(q) > -1 || (num.length > 2 && l.phone.indexOf(num) > -1); });
-      list.replaceChildren.apply(list, found.slice(0, 40).map(function (l) { return customer(l, owner); }));
-      if (!found.length) list.appendChild(el('div', { 'class': 'empty', text: q ? 'مفيش عميل بالاسم أو الرقم ده' : 'لسه مفيش عملاء' }));
-      if (found.length > 40) list.appendChild(el('div', { 'class': 'empty', text: 'فيه عملاء تانيين، دوّر بالاسم أو الرقم' }));
-    };
-    search.addEventListener('input', fill);
-    if (d.leads.length > 3) view.appendChild(search);
-    view.appendChild(list); fill();
-  }
-
-  function customer(l, owner) {
-    var d = state.data;
-    var busy = d.requests.filter(function (r) { return r.status === 'new' && r.lead_id === l.id; })[0];
-    var paid = d.payments.filter(function (p) { return p.lead_id === l.id; });
-    var reg = d.registrations.filter(function (r) { return r.lead_id === l.id && !r.status; })[0];
-    var now = reg && paid.filter(function (p) { return p.registration_id === reg.id; })[0];
-    var card = el('div', { 'class': 'card' }, [
-      el('div', { 'class': 'title', text: l.name }),
-      line('الحالة', (STAGES[l.stage] || l.stage) + (l.lost_reason ? '، ' + (REASONS[l.lost_reason] || l.lost_reason) : '')),
-      line('الكورس', l.course), line('الموبايل', ltr('+' + l.phone)), line('المتابعة الجاية', l.next_follow_up), line('ملاحظة', l.note),
-      now ? line('الباقي عليه', money(now.remaining, now.currency)) : null
-    ]);
-    var row = el('div', { 'class': 'row' });
-    if (busy) card.appendChild(el('div', { 'class': 'meta', text: busy.kind === 'signup' ? 'سجّل من اللينك، راجع طلبه فوق' : 'فيه حاجة ليه مستنية موافقة الـ CEO' }));
-    else if (!owner) {
-      if (l.stage !== 'Registered' || !reg) row.appendChild(btn('العميل رد', 'main', function () { open({ kind: 'contact', leadId: l.id }); }));
-      if (l.stage !== 'Lost' && (!now || Number(now.remaining) > 0)) row.appendChild(btn('دفع', '', function () { open({ kind: 'payment', leadId: l.id }); }));
-      if (reg || l.opt_out !== 'Yes') row.appendChild(btn('رسالة جاهزة', '', function () { open({ kind: 'message', leadId: l.id }); }));
-      if (reg) row.appendChild(btn('عايز ينسحب', '', function () { open({ kind: 'withdraw', leadId: l.id }); }));
-    }
-    paid.forEach(function (p) {
-      row.appendChild(receiptButton(p.id, 'إيصال ' + p.amount));
-      var back = d.registrations.some(function (r) { return r.id === p.registration_id && r.status === 'Refunded'; });
-      if (owner && !back) row.appendChild(btn(paid.length > 1 ? 'صحح دفعة ' + p.amount : 'صحح الدفعة', '', function () { open({ kind: 'fixPayment', paymentId: p.id }); }));
-      if (owner && p.fix_note) card.appendChild(el('div', { 'class': 'meta', text: 'دفعة ' + p.amount + ' اتصححت، ' + p.fix_note.split('\n').pop() }));
-    });
-    if (row.childNodes.length) card.appendChild(row);
-    return card;
-  }
-
-  /* ---------- receipt ---------- */
-
-  function receiptButton(id, text) {
-    return btn(text || 'الإيصال', '', function () {
-      say('بجهز الإيصال...');
-      a.call('receipt', { id: id }).then(function (out) {
-        if (!out.ok) throw new Error(out.error);
-        return window.YCSReceipt.make(out.receipt, out.assets);
-      }).then(function (made) { say('الإيصال جاهز'); show(made, 'الإيصال'); })
-        .catch(function () { say('الإيصال مااتجهزش، جرب تاني'); });
-    });
-  }
-  function show(made, name) {
-    var box = el('dialog', { 'aria-label': name });
-    var save = function () {
-      var link = el('a', { href: URL.createObjectURL(made.file), download: made.file.name });
-      document.body.appendChild(link); link.click(); link.remove();
-    };
-    var row = el('div', { 'class': 'row' });
-    if (navigator.canShare && navigator.canShare({ files: [made.file] })) {
-      row.appendChild(btn('ابعته على واتساب', 'main', function () { navigator.share({ files: [made.file] }).catch(function () {}); }));
-    }
-    row.appendChild(btn('نزّله PDF', '', save));
-    row.appendChild(btn('اقفل', '', function () { box.close(); }));
-    box.appendChild(row);
-    box.appendChild(el('img', { src: made.preview, alt: name }));
-    box.addEventListener('close', function () { box.remove(); });
-    document.body.appendChild(box);
-    box.showModal();
-  }
-
-  /* ---------- approvals (owner) ---------- */
-
-  function approvals(view) {
-    var d = state.data;
-    var list = d.requests;
-    if (d.link && d.link.error) view.appendChild(el('div', { 'class': 'warn', text: 'الشيتات لسه ما اتحدثتش' + (d.link.at ? ' من ' + d.link.at : '') + '. بيتجرب تاني لوحده كل خمس دقايق.' }));
-    view.appendChild(el('h2', { text: 'مستني موافقتك' + (list.length ? ' (' + list.length + ')' : '') }));
-    if (!list.length) view.appendChild(el('div', { 'class': 'empty', text: 'مفيش حاجة مستنياك' }));
-    list.forEach(function (r) {
-      var p = r.data, lead = r.lead_id ? leadOf(r.lead_id) : p;
-      var card = el('div', { 'class': 'card' }, [
-        el('div', { 'class': 'title', text: titleOf(r) }), el('div', { 'class': 'meta', text: r.created_at })
-      ]);
-      var put = function (node) { if (node) card.appendChild(node); };
-      var price;
-      if (r.kind === 'payment') {
-        put(line('المبلغ', money(p.amount, p.currency))); put(line('الطريقة', p.method)); put(line('تاريخ الدفع', p.paid_on));
-        put(line('الكورس', p.course)); put(line('الاسم في الإيصال', ltr(p.name_en)));
-        if (p.image_id) {
-          var see = btn('شوف صورة التحويل', '', function () {
-            say('لحظة...');
-            a.call('image', { id: p.image_id }).then(function (out) {
-              if (!out.ok || !/^data:image\/jpeg;base64,/.test(out.image)) return say('الصورة مش موجودة');
-              say(''); see.replaceWith(el('img', { src: out.image, alt: 'صورة التحويل' }));
-            }).catch(function () { say('مفيش اتصال، جرب تاني'); });
-          });
-          put(see);
-        } else put(el('div', { 'class': 'meta', text: 'من غير صورة تحويل' }));
-        if (p.needPrice) { price = input({ inputmode: 'decimal', dir: 'ltr' }); put(field('سعر الكورس كامل (انت اللي بتحدده)', price)); }
-        put(el('div', { 'class': 'warn', text: 'وافق بعد ما تشوف المبلغ في حسابك' }));
+      var x = list(), top = state.stage && state.stage !== 'fresh' || state.search.trim() ? [] : asks;
+      out.replaceChildren();
+      if (!x.length && !top.length) return out.appendChild(a.empty(all.length ? 'مفيش عميل هنا' : 'لسه مفيش عملاء'));
+      if (!wide) out.appendChild(a.card(top.map(signupLine).concat(x.slice(0, 60).map(personLine)), 'flat'));
+      else {
+        if (top.length) out.appendChild(a.card(top.map(signupLine), 'flat'));
+        out.appendChild(a.card(el('table', {}, [el('thead', {}, el('tr', {}, ['العميل', 'الكورس', 'الحالة', 'المتابعة', 'الباقي'].map(function (h) { return el('th', { text: h }); }))), el('tbody', {}, x.slice(0, 60).map(row))]), 'flat'));
       }
-      put(line('ملاحظة', p.note));
-      var answers = KINDS[r.kind] ? null : batches.approval(r, put);
-      var message = area(p.message, 'الرسالة');
-      if (!answers) put(field('رسالة التأكيد', message));
-      var why = area('', 'السبب');
-      var back = el('div', {}, [field('ترجع ليه؟', why), el('div', { 'class': 'row' }, [btn('رجّعها', 'main', function () {
-        send('decide', { id: r.id, ok: false, note: why.value }, 'رجعت');
-      })])]);
-      back.hidden = true;
-      put(el('div', { 'class': 'row' }, [
-        btn('موافق', 'main', function () {
-          var out = answers ? answers() : { message: message.value, price: price ? price.value : '' };
-          out.id = r.id; out.ok = true;
-          send('decide', out, 'تمت الموافقة');
-        }),
-        btn('رجّعها', '', function () { back.hidden = false; why.focus(); })
-      ]));
-      put(back);
-      view.appendChild(card);
-    });
-
-    batches.due(view);
+      if (x.length > 60) out.appendChild(a.empty('فيه عملاء تانيين، دوّر بالاسم أو الرقم'));
+    };
+    var row = function (l) {
+      var r = regOf(l.id), open = function () { state.pick = l.id; a.render(); };
+      return el('tr', { 'class': 'go' + (chosen && chosen.id === l.id ? ' sel' : ''), click: open }, [el('td', {}, el('button', { type: 'button', 'class': 'row', click: function (e) { e.stopPropagation(); open(); } }, [av(a.letter(l.name), 'sm'), t(l.name)])), el('td', {}, a.bdi(l.course || '—')), el('td', {}, stageTag(l)),
+        el('td', { text: (r && !busy(l.id) ? '' : nextOf(l).replace('المتابعة ', '')) || '—' }), el('td', { text: r && Number(r.left) > 0 ? a.num(r.left) : '—' })]);
+    };
+    box.input.addEventListener('input', function () { state.search = box.get(); fill(); });
+    if (wide && !him) {
+      var s = a.work.heroStrip();
+      if (s) main.appendChild(a.hero(div('row', [a.ring(s.done, s.all, 56), div('grow', [t('اللي عليكي دلوقتي: ' + s.x.title), s.x.sub && s.x.sub.length ? m(s.x.sub) : null]), btn('افتحيها', 'p fit', function () { a.work.openItem(s.x); }, 'eye')])));
+    }
+    box.classList.add('grow');
+    a.add(main, [wide && !him ? div('row', [box, btn('عميل جديد', 'p fit', function () { a.go('lead'); }, 'plus')]) : box, a.chips(tabs, state.stage, 'الحالة', function (x) { state.stage = x; fill(); }), out]);
+    fill();
+    if (wide) {
+      if (chosen) { var inside = a.hero([div('row', [av(a.letter(chosen.name)), div('grow', [t(chosen.name), m(a.bits([phone(chosen), chosen.course]))])])]); record(inside, chosen, true); side.appendChild(inside); }
+      v.appendChild(div('cols', [main, side]));
+    } else v.appendChild(main);
+    return { title: 'العملاء', sub: all.length + (all.length > 2 && all.length < 11 ? ' عملاء' : ' عميل'), wide: true, end: him ? null : el('button', { type: 'button', 'class': 'round', 'aria-label': 'انسخي لينك التسجيل', click: function () { a.copy(d().joinUrl); } }, ic('link')) };
   }
 
-  /* Customers whose follow-up day has come: she sends the approved text or sets another day. */
-  function followUps(view) {
-    var d = state.data;
-    if (d.follow.length) view.appendChild(el('h2', { text: 'متابعات ميعادها جه (' + d.follow.length + ')' }));
-    d.follow.forEach(function (f) {
-      var l = leadOf(f.id), next = input({ type: 'date', min: d.today });
-      var later = el('div', {}, [field('نكلمه إمتى', next), el('div', { 'class': 'row' }, [btn('أجّل', 'main', function () {
-        send('follow', { id: f.id, ok: false, next: next.value }, 'اتأجلت');
-      })])]);
-      later.hidden = !!f.message;
-      view.appendChild(el('div', { 'class': 'card' }, [
-        el('div', { 'class': 'title', text: l.name }), line('الحالة', STAGES[l.stage]), line('الكورس', l.course),
-        f.step === 'close' && f.message ? el('div', { 'class': 'warn', text: 'مردش بعد تلات متابعات. بعد الرسالة دي الموضوع هيتقفل.' }) : null,
-        f.message ? el('div', { 'class': 'text', text: f.message }) : el('div', { 'class': 'meta', text: 'مستني باتش يفتح. حدد ميعاد تاني.' }),
-        f.message ? el('div', { 'class': 'row' }, [
-          btn('ابعتها', 'main', function () { send('follow', { id: f.id, ok: true }, 'الرسالة في المهام'); }),
-          btn('أجّل', '', function () { later.hidden = false; next.focus(); })
-        ]) : null, later
-      ]));
+  /* where the customer stands on the way from the first question to the certificate */
+  function stepOf(l, reg, cert) {
+    if (cert) return 5;
+    if (reg) return Number(reg.left) > 0 ? 3 : 4;
+    return { 'New Lead': 0, 'Contacted': 1, 'Lost': l.first_contact ? 1 : 0 }[l.stage] === undefined ? 2 : { 'New Lead': 0, 'Contacted': 1, 'Lost': l.first_contact ? 1 : 0 }[l.stage];
+  }
+  function story(l) {
+    var hers = function () { return av(a.letter(a.her()), 'her sm'); }, out = [[l.created_at, hers(), 'اتسجل: سؤال من ' + source(l.source), l.note]];
+    d().contacts.forEach(function (c) {
+      if (c.lead_id !== l.id) return;
+      var said = OUTCOMES.filter(function (o) { return o[0] === c.outcome; })[0];
+      out.push([c.at, hers(), c.type === 'First reply' ? 'اتبعتله أول رد' : c.type === 'Registration link' ? 'سجّل من اللينك' : c.type === 'Follow-up' ? (c.outcome === 'close' ? 'اتبعتله آخر رسالة' : 'اتبعتله متابعة') : 'رد: ' + (said ? said[1] : ''), c.note]);
     });
+    d().payments.forEach(function (p) { if (p.lead_id === l.id) out.push([p.created_at, av('ر', 'ceo sm'), 'دفع ' + a.money(p.amount, p.currency), '']); });
+    d().registrations.forEach(function (r) { if (r.lead_id === l.id && r.status === 'Refunded') out.push([r.refunded_at, av('ر', 'ceo sm'), 'اتردله ' + a.money(r.refunded, r.currency), '']); });
+    d().students.forEach(function (s) { if (s.lead_id === l.id) { out.push([s.created_at, av('layers', 'sm'), 'دخل مجموعة ' + a.batches.courseOf(s.batch_id), '']); if (s.cert_no) out.push([s.cert_date || '9', av('cert', 'sm'), 'أخد الشهادة', '']); } });
+    out.forEach(function (x, i) { x.push(i); });
+    return out.sort(function (x, y) { return x[0] < y[0] ? 1 : x[0] > y[0] ? -1 : y[4] - x[4]; }).map(function (x) { return li(x[1], x[2], a.bits([x[0].length > 1 ? a.when(x[0], today()) : '', x[3]])); });
+  }
+  function record(v, l, inside) {
+    var him = a.owner(), reg = regOf(l.id), b = busy(l.id), paid = d().payments.filter(function (p) { return p.lead_id === l.id; }), st = d().students.filter(function (s) { return s.lead_id === l.id; }), cert = st.some(function (s) { return s.cert_no; });
+    var list = function (kids) { return inside ? div('', kids) : a.card(kids, 'flat'); }, rail = a.rail(['سؤال', 'رد', 'مهتم', 'دفع', 'شهادة'], stepOf(l, reg, cert));
+    v.appendChild(inside ? rail : a.hero(rail));
+    if (l.stage === 'Lost') v.appendChild(a.note('x', 'اتقفل: ' + (REASONS[l.lost_reason] || l.lost_reason)));
+    if (b) v.appendChild(b.kind === 'signup' ? a.card(li(av('user'), 'سجّل من اللينك', 'راجعي طلبه', null, function () { a.go('signup', b.id); }), 'flat') : a.note('clock', 'فيه حاجة ليه مستنية ' + (him ? 'قرارك' : 'الـ CEO')));
+    if (b && b.kind !== 'signup' && !him && (reg || l.opt_out !== 'Yes')) v.appendChild(btns(btn('رسالة جاهزة', 's', function () { a.go('message', { leadId: l.id }); }, 'send'), btn('', 's sq', function () { more(l, reg); }, 'more', 'حاجات تانية')));
+    if (!b && !him) a.add(v, [btns(!reg ? btn('العميل رد', 'p', function () { contact(l); }, 'chat') : null, canPay(l) && owes(l) ? btn('دفع', reg ? 'p' : '', function () { a.go('payment', { leadId: l.id }); }, 'money') : null),
+      btns(reg || l.opt_out !== 'Yes' ? btn('رسالة جاهزة', 's', function () { a.go('message', { leadId: l.id }); }, 'send') : null, btn('', 's sq', function () { more(l, reg); }, 'more', 'حاجات تانية'))]);
+    if (reg && Number(reg.left) > 0) v.appendChild(a.shown('الباقي عليه', a.money(reg.left, reg.currency)));
+    if (l.next_follow_up && !reg && l.stage !== 'Lost') v.appendChild(a.shown('المتابعة الجاية', a.near(l.next_follow_up, today()), ic('cal')));
+    a.add(v, [a.sec('حكايته من الأول'), list(story(l))]);
+    var same = paid.map(function (p) { return li(ic('receipt', 24), 'إيصال ' + a.money(p.amount, p.currency), p.fix_note ? 'اتصححت. ' + p.fix_note.split('\n').pop() : a.bits([method(p.method), a.near(p.paid_on, today())]), null, function () { paperSheet('receipt', p.id, false, him && !refunded(p) ? p : null); }); })
+      .concat(st.map(function (s) { return li(ic('layers', 24), 'في المجموعة', a.bits([a.batches.courseOf(s.batch_id)]), null, function () { a.go('student', s.id); }); }));
+    if (!him && reg && !b) same.push(li(ic('undo', 24), 'عايز ينسحب', 'يروح للـ CEO يقرر', null, function () { a.go('withdraw', { id: l.id }); }));
+    if (same.length) a.add(v, [a.sec('من نفس الملف'), list(same)]);
+  }
+  function refunded(p) { return d().registrations.some(function (r) { return r.id === p.registration_id && r.status === 'Refunded'; }); }
+  function more(l) {
+    a.sheet(l.name, div('white', [li(ic('chat', 24), 'افتحي واتساب', phone(l), null, function () { wa(l.phone, ''); }), li(ic('copy', 24), 'انسخي الرقم', '', null, function () { a.copy('+' + l.phone); })]));
+  }
+  function customerScreen(v, id) {
+    var l = one(d().leads, id);
+    if (!l) return gone(v);
+    record(v, l);
+    return { title: l.name, sub: a.bits([phone(l), l.course]) };
   }
 
-  /* Approved receipts and certificates go to their batch folder by themselves. What fails is tried again next time the owner opens the app. */
+  /* ---------- receipt and certificate ---------- */
+
+  /* Draws one document from the server's answer. The blank card is asked for once and kept while the app is open. */
+  function make(kind, out, print) {
+    if (!out.ok) throw new Error(out.error);
+    if (kind === 'receipt') return window.YCSReceipt.make(out.receipt, out.assets);
+    if (kind !== 'card') return window.YCSReceipt.certificate(out.certificate, out.assets, !!print);
+    if (out.assets) state.cache.blankCard = out.assets;
+    return window.YCSReceipt.card(out.card, out.assets || state.cache.blankCard);
+  }
+  function paper(kind, id, print) {
+    var x = one(kind === 'receipt' ? d().payments : d().students, id) || {}, key = [kind, id, !!print, x.fixed_at, x.name_en, x.photo_id].join('|'), keep = state.cache;
+    if (!keep[key]) {
+      keep[key] = a.call(kind, { id: id, light: kind === 'card' && !!keep.blankCard }).then(function (out) { return make(kind, out, print); });
+      keep[key].catch(function () { delete keep[key]; });
+    }
+    return keep[key];
+  }
+  function save(made) { var x = el('a', { href: URL.createObjectURL(made.file), download: made.file.name }); document.body.appendChild(x); x.click(); x.remove(); }
+  /* A card goes to WhatsApp as two pictures, front and back; the other papers as their PDF. */
+  function given(made) { return made.pictures || [made.file]; }
+  function canShare(made) { return !!(navigator.canShare && navigator.canShare({ files: given(made) })); }
+  function share(made) { navigator.share({ files: given(made) }).catch(function () {}); }
+  var NAMES = { receipt: 'الإيصال', certificate: 'الشهادة', card: 'وش الكارت' };
+  function face(src, name) { return el('img', { src: src, alt: name, style: 'width:100%;display:block;border-radius:12px;box-shadow:0 3px 10px rgba(3,10,28,.3)' }); }
+  function sheetOfPaper(kind, made) { return kind === 'card' ? div('stack s', [face(made.preview, NAMES.card), face(made.back, 'ضهر الكارت')]) : div('paper', el('img', { src: made.preview, alt: NAMES[kind] })); }
+
+  function paperSheet(kind, id, print, fix) {
+    var box = div('stack', div('empty', kind === 'receipt' ? 'بجهّز الإيصال...' : 'بجهّز الشهادة...'));
+    a.sheet(kind === 'receipt' ? 'الإيصال' : print ? 'نسخة الطباعة' : 'الشهادة', box);
+    paper(kind, id, print).then(function (made) {
+      box.replaceChildren();
+      a.add(box, [sheetOfPaper(kind, made), btns(canShare(made) ? btn(g('ابعتيه على واتساب', 'ابعته على واتساب'), 'p', function () { share(made); }, 'send') : null, btn(g('نزّليه PDF', 'نزّله PDF'), canShare(made) ? '' : 'p', function () { save(made); }, 'file')),
+        fix ? btns(btn('صحّح الدفعة', 's', function () { a.go('fixPayment', fix.id); }, 'edit')) : null]);
+    }).catch(function () { box.replaceChildren(a.note('alert', 'ما اتجهزش، جرّب تاني')); });
+  }
+
+  /* ---------- the student ID card, inside the student's page ---------- */
+
+  function cardPart(s, name) {
+    var box = div('stack s', div('empty', 'بجهّز الكارت...')), pick = el('input', { type: 'file', accept: 'image/*', hidden: '', 'aria-label': 'صورة الطالب' });
+    pick.addEventListener('change', function () {
+      var f = pick.files[0];
+      if (!f) return;
+      window.YCSPhoto(f).then(function (img) { a.send('photo', { id: s.id, image: img }, 'الصورة اتحطت، والكارت اتعمل من جديد بنفس رقمه'); }, function () { a.say(g('الصورة مش راضية تفتح، جرّبي صورة تانية', 'الصورة مش راضية تفتح، جرّب صورة تانية')); });
+      pick.value = '';
+    });
+    paper('card', s.id).then(function (made) {
+      var img = face(made.preview, NAMES.card), side = div('stack s', [a.wide() ? t(name) : null, m(s.card_saved ? ['اتحفظ في فولدر المجموعة: ', a.ltr('3 ID Cards')] : ['هيتحفظ لوحده في فولدر المجموعة: ', a.ltr('3 ID Cards')]),
+        btns(btn(g('افتحي الكارت', 'افتح الكارت'), a.wide() ? 'p s' : 'p', function () {
+          a.sheet('كارت ' + name, [face(made.preview, NAMES.card), face(made.back, 'ضهر الكارت'), btns(btn(g('نزّلي الكارت', 'نزّل الكارت'), 'p', function () { save(made); }, 'file'), btn(g('اقفلي', 'اقفل'), '', a.closeSheet, 'x'))]);
+        }, 'eye'), btn(s.photo_id ? g('غيّري الصورة', 'غيّر الصورة') : g('ضيفي صورة', 'ضيف صورة'), a.wide() ? 's' : '', function () { pick.click(); }, 'img'))]);
+      if (a.wide()) { img.style.width = '250px'; img.style.flex = 'none'; side.style.flex = '1'; }
+      box.replaceChildren(a.wide() ? div('row', [img, side]) : div('stack s', [img, side]));
+    }).catch(function () { box.replaceChildren(a.note('alert', g('الكارت ما اتجهزش. اتأكدي من النت', 'الكارت ما اتجهزش. اتأكد من النت')), btns(btn(g('جرّبي تاني', 'جرّب تاني'), 's', a.render, 'refresh'))); });
+    return div('stack', [a.sec('كارت الـ ID', s.card_no), a.card([box, pick])]);
+  }
+
+  /* A confirmed payment, a new certificate or a student card: look at it, send it, mark it. */
+  function paperScreen(v, id) {
+    var x = one(d().tasks, id);
+    if (!x || x.status !== 'open') return gone(v);
+    var l = leadOf(x.lead_id), isCert = !!x.cert_id, isCard = !!x.card_id, box = div('stack', a.card(div('empty', isCert ? 'بجهّز الشهادة...' : isCard ? 'بجهّز الكارت...' : 'بجهّز الإيصال...')));
+    if (isCard) return cardScreen(v, x, l, box);
+    if (isCert) {
+      var st = one(d().students, x.cert_id), all = d().students.filter(function (s) { return s.batch_id === st.batch_id && s.cert_no; }), open = d().tasks.filter(function (y) { return y.status === 'open' && y.cert_id && all.some(function (s) { return s.id === y.cert_id; }); }).length;
+      v.appendChild(a.card([div('between', [t('شهادات المجموعة'), m('بعتّي ' + (all.length - open) + ' من ' + all.length)]), div('hbar', el('i', { style: 'width:' + Math.round((all.length - open) / all.length * 100) + '%' }))]));
+    } else v.appendChild(a.card(a.rail(['تسجيلك', 'تأكيد الـ CEO', 'الإيصال'], 2)));
+    a.add(v, [box, x.approved_text ? div('bubble', x.approved_text) : null]);
+    var send = div('stack s');
+    v.appendChild(send);
+    paper(isCert ? 'certificate' : 'receipt', x.cert_id || x.payment_id).then(function (made) {
+      box.replaceChildren(sheetOfPaper(isCert ? 'certificate' : 'receipt', made));
+      if (!isCert) box.appendChild(a.note('check', 'بيتحفظ لوحده في فولدر المجموعة أول ما يبقى ليه مجموعة'));
+      var can = canShare(made);
+      a.add(send, [can ? btns(btn(isCert ? 'ابعتي الشهادة على واتساب' : 'ابعتي الإيصال على واتساب', 'p', function () { share(made); }, 'send')) : null,
+        btns(btn('ابعتي النص', can ? 's' : 'p', function () { wa(x.phone, x.approved_text); }, 'chat'), btn('نزّليه PDF', can ? 's' : '', function () { save(made); }, 'file')), btns(btn(isCert ? 'بعتّ النص والشهادة' : 'بعتّ النص والإيصال', 's', function () { a.work.finish(x); }, 'check'))]);
+    }).catch(function () { box.replaceChildren(a.note('alert', 'ما اتجهزش. اتأكدي من النت'), btns(btn('جرّبي تاني', 'p', a.render, 'refresh'))); });
+    return { title: isCert ? 'ابعتي الشهادة' : 'ابعتي الإيصال', sub: a.bits([l.name, isCert ? '' : 'الـ CEO أكّد الدفعة']) };
+  }
+
+  function cardScreen(v, x, l, box) {
+    var send = div('stack s');
+    a.add(v, [box, x.approved_text ? div('bubble', x.approved_text) : null, send]);
+    paper('card', x.card_id).then(function (made) {
+      var can = canShare(made);
+      box.replaceChildren(sheetOfPaper('card', made));
+      a.add(send, [can ? btns(btn('ابعتي الكارت على واتساب', 'p', function () { share(made); }, 'send')) : null,
+        btns(btn(x.approved_text ? 'ابعتي النص' : 'افتحي الشات', 's', function () { wa(x.phone, x.approved_text); }, 'chat'), btn('نزّلي الكارت', can ? 's' : 's p', function () { save(made); }, 'file')), btns(btn(x.approved_text ? 'بعتّ النص والكارت' : 'بعتّ الكارت', 's', function () { a.work.finish(x); }, 'check'))]);
+    }).catch(function () { box.replaceChildren(a.note('alert', 'ما اتجهزش. اتأكدي من النت'), btns(btn('جرّبي تاني', 'p', a.render, 'refresh'))); });
+    return { title: 'ابعتي كارت الـ ID', sub: a.bits([l.name, a.batches.courseOf(x.batch_id)]) };
+  }
+
+  /* Approved receipts, certificates and student cards go to their batch folder by themselves. What fails is tried again next time the owner opens the app. */
   var filing = false;
   function fileAll() {
-    var list = (state.data.unfiled || []).slice();
+    var list = ((state.data && state.data.unfiled) || []).slice();
     if (filing || !list.length) return;
     filing = true;
-    say('بحفظ في فولدر الباتش...');
+    a.say('بحفظ في فولدر المجموعة...');
     list.reduce(function (before, f) {
-      return before.then(function () { return a.call(f.kind === 'receipt' ? 'receipt' : 'certificate', { id: f.ref }); }).then(function (out) {
-        if (!out.ok) throw new Error(out.error);
-        return f.kind === 'receipt' ? window.YCSReceipt.make(out.receipt, out.assets) : window.YCSReceipt.certificate(out.certificate, out.assets, f.kind === 'print');
-      }).then(function (made) { return window.YCSReceipt.encode(made.file); })
+      var saved = function (out) { if (!out.ok) throw new Error(out.error); if (state.data) { state.data.unfiled = (state.data.unfiled || []).filter(function (x) { return x.id !== f.id; }); if (f.kind === 'card') state.data.students.forEach(function (s) { if (s.id === f.ref) s.card_saved = '1'; }); } };
+      /* The transfer picture is already on the Google side: nothing to draw here. */
+      if (f.kind === 'proof') return before.then(function () { return a.call('file', { id: f.id }); }).then(saved);
+      var kind = f.kind === 'print' || f.kind === 'cert' ? 'certificate' : f.kind;
+      return before.then(function () { return a.call(kind, { id: f.ref, light: kind === 'card' && !!state.cache.blankCard }); }).then(function (out) { return make(kind, out, f.kind === 'print'); }).then(function (made) { return window.YCSReceipt.encode(made.file); })
         .then(function (pdf) { return a.call('file', { id: f.id, pdf: pdf }); })
-        .then(function (out) { if (!out.ok) throw new Error(out.error); if (state.data) state.data.unfiled = (state.data.unfiled || []).filter(function (x) { return x.id !== f.id; }); });
+        .then(saved);
     }, Promise.resolve()).then(function () {
-      filing = false; say('اتحفظ في فولدر الباتش');
-    }).catch(function () { filing = false; say('الحفظ في الفولدر ما كملش، هيتجرب تاني لما تفتح التطبيق'); });
+      filing = false; a.say('اتحفظ في فولدر المجموعة');
+    }).catch(function () { filing = false; a.say('الحفظ في الفولدر ما كملش، هيتجرب تاني لما تفتح التطبيق'); });
   }
 
-  function moneyToday() {
-    var sums = {};
-    state.data.payments.forEach(function (p) {
-      if (p.created_at.slice(0, 10) === state.data.today) sums[p.currency] = (sums[p.currency] || 0) + Number(p.amount);
-    });
-    var keys = Object.keys(sums);
-    return el('div', {}, [el('span', { text: 'فلوس وافقت عليها النهاردة: ' })].concat(
-      keys.length ? keys.map(function (k, i) { return el('span', {}, [i ? el('span', { text: '، ' }) : null, money(Math.round(sums[k] * 100) / 100, k)]); }) : [el('span', { text: 'مفيش' })]));
-  }
-
-  return { fileAll: fileAll, formView: formView, customersView: customersView, approvals: approvals, moneyToday: moneyToday, batches: batches, receiptButton: receiptButton, wa: wa };
+  return {
+    STAGES: STAGES, REASONS: REASONS, leadOf: leadOf, source: source, titleOf: titleOf, wa: wa, again: again, follow: follow, signup: signup, approve: approve, giveBack: giveBack, personLine: personLine, paperSheet: paperSheet, cardPart: cardPart, fileAll: fileAll,
+    screens: { customers: customers, customer: customerScreen, lead: leadForm, payer: payerScreen, payment: paymentForm, signup: signupScreen, fixPayment: fixForm, paper: paperScreen }
+  };
 };

@@ -1,423 +1,495 @@
-/* Batches, attendance, tasks, projects, certificates and ready messages. Used by app.js. No data or message text lives in this public file. */
-window.YCSBatches = function (a, ui) {
+/* YCS - Training team app: batches, attendance, tasks, projects, certificates and ready messages. No data or message text lives in this public file. */
+window.YCSBatches = function (a) {
   'use strict';
-  var el = a.el, btn = a.btn, say = a.say, send = a.send, state = a.state;
-  var field = ui.field, select = ui.select, input = ui.input, area = ui.area, line = ui.line, open = ui.open;
+  var el = a.el, div = a.div, btn = a.btn, btns = a.btns, t = a.t, m = a.m, tag = a.tag, li = a.li, av = a.av, ic = a.ic, state = a.state, d = a.d, g = a.g;
 
-  var KINDS = {
-    signup: 'سجّل من اللينك', message: 'رسالة جاهزة', enroll: 'إضافة لمجموعة', session: 'حضور', recording: 'لينك تسجيل', homework: 'تاسكات وصلت',
-    project: 'مشروع تخرج وصل', withdraw: 'عايز ينسحب'
-  };
-  var B_STATUS = { Planned: 'لسه ما بدأتش', Running: 'شغالة', Closed: 'خلصت', Cancelled: 'اتلغت' };
+  var KINDS = { signup: 'طلب من اللينك', message: 'رسالة جاهزة', enroll: 'إضافة لمجموعة', session: 'حضور', recording: 'لينك تسجيل', homework: 'تاسكات وصلت', project: 'مشروع تخرج', withdraw: 'طلب انسحاب' };
+  var ICONS = { payment: 'money', message: 'chat', enroll: 'layers', session: 'cal', recording: 'link', homework: 'file', project: 'file', withdraw: 'undo' };
+  var B_STATUS = { Planned: ['لسه ما بدأتش', 'gold'], Running: ['شغالة', 'ok'], Closed: ['خلصت', ''], Cancelled: ['اتلغت', 'late'] };
   var S_STATUS = { Active: '', Certified: 'أخد الشهادة', 'Not completed': 'ما كملش', Withdrawn: 'انسحب' };
   var PROJECT = { Accepted: 'المشروع اتقبل', 'Needs changes': 'المشروع محتاج تعديل' };
-  var SEEN = { present: 'حضر', absent: 'غاب', recording: 'شاف التسجيل' };
-  var DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  var COURSE_SHORT = { 'Finance & Accounting Bootcamp': 'Finance & Accounting' };
+  var CEO = 'الـ CEO';
 
-  function d() { return state.data; }
   function one(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
-  function weekday(day) { return new Date(day + 'T00:00:00Z').getUTCDay(); }
-  function dayText(day) { var p = day.split('-'); return DAYS[weekday(day)] + ' ' + (+p[2]) + '/' + (+p[1]); }
-  function clock(t) { var h = +t.slice(0, 2); return (h % 12 || 12) + ':' + t.slice(3) + (h < 12 ? ' ص' : ' م'); }
+  function today() { return d().today; }
+  function courseOf(id) { var b = id && one(d().batches, id); return b ? b.course : ''; }
+  /* A title that carries a batch number reads better with its course; the number stays when two open batches are the same course. */
+  function named(text) {
+    return d().batches.reduce(function (out, b) { return d().batches.some(function (x) { return x.id !== b.id && x.course === b.course && live(x); }) ? out : out.split(b.id).join(b.course); }, String(text));
+  }
+  function courses() { return d().lists.courses.map(function (c) { return [c, COURSE_SHORT[c] || c]; }); }
   function sessionsOf(id) { return d().sessions.filter(function (s) { return s.batch_id === id; }).sort(function (x, y) { return x.no - y.no; }); }
   function studentsOf(id) { return d().students.filter(function (s) { return s.batch_id === id; }); }
+  function onRoll(id) { return studentsOf(id).filter(function (s) { return s.status === 'Active'; }); }
+  function here(id) { return studentsOf(id).filter(function (s) { return s.status !== 'Withdrawn'; }); }
   function nameOf(st) { var l = one(d().leads, st.lead_id); return l ? l.name : st.name_en; }
+  function isDone(s) { return s.status === 'done'; }
+  function live(b) { return b.status === 'Planned' || b.status === 'Running'; }
   function waiting(kind, sessionId) { return d().requests.some(function (r) { return r.status === 'new' && r.kind === kind && r.data.session_id === sessionId; }); }
   function received(s, st) { return d().homework.some(function (h) { return h.id === s.id + '|' + st.id; }); }
-  function row(kids) { return el('div', { 'class': 'row' }, kids); }
-  function back() { return btn('رجوع', '', function () { state.form = null; a.render(); }); }
-  function meta(text) { return el('div', { 'class': 'meta', text: text }); }
-  function warn(text) { return el('div', { 'class': 'warn', text: text }); }
-  function check(text, on) {
-    var box = el('input', { type: 'checkbox' }); box.checked = !!on;
-    return { box: box, node: el('label', { 'class': 'check' }, [box, el('span', { text: text })]) };
+  function seen(s) { var out = {}; d().attendance.forEach(function (x) { if (x.id.indexOf(s.id + '|') === 0) out[x.id.split('|')[1]] = x.state; }); return out; }
+  function left(st) { var r = one(d().registrations, st.registration_id); return r && !r.status ? Number(r.left) : 0; }
+  function curOf(st) { var r = one(d().registrations, st.registration_id); return r ? r.currency : 'EGP'; }
+  function place(b) { return (b.delivery === 'Offline' ? 'أوفلاين' : 'أونلاين'); }
+  function daysOf(b) { return b.days.split(',').filter(Boolean).map(function (x) { return a.DAYS[x]; }).join(' و'); }
+  function gone(v) { v.appendChild(a.empty('دي اتعملت قبل كده، أو مش موجودة')); return { title: 'مش موجودة' }; }
+  function key(x) { return x && typeof x === 'object' ? x : { id: x }; }
+  /* One question before something that cannot be taken back. */
+  function sure(title, text, yes, fn) { a.sheet(title, [m(text), btns(btn(yes, 'p', fn, 'check'), btn('رجوع', '', a.closeSheet))]); }
+  function submit(values, f) {
+    values.replaces = (f && f.replaces) || '';
+    a.send('submit', values, 'اتبعتت، مستنية موافقة ' + CEO, function () { a.leave(); });
   }
-  function submit(values, form) {
-    values.replaces = (form && form.replaces) || '';
-    send('submit', values, 'اتبعت، مستني موافقة رئيس مجلس الإدارة', function () { state.form = null; });
-  }
+  function steps(now, third) { return a.card(a.rail([g('اختيارك', 'اختيارها'), 'موافقة ' + CEO, third], now)); }
 
   /* Files go up one by one; a file that went up is not sent again if a later step fails. */
   var uploading = false;
   function upload(list, then) {
-    if (uploading) return;
+    if (uploading || state.busy) return;
     if (!list.length) return then();
-    if (list.some(function (x) { return x.input.files[0].size > 14000000; })) return say(a.error({ error: 'file' }));
+    if (list.some(function (x) { return x.input.files[0].size > 14000000; })) return a.say(a.error({ error: 'file' }));
     uploading = true;
-    say('برفع الملفات...');
+    a.say('برفع الملفات...');
     list.reduce(function (before, x) {
       return before.then(function () { return window.YCSReceipt.encode(x.input.files[0]); }).then(function (body) {
         return a.call('upload', { studentId: x.studentId, sessionId: x.sessionId || '', name: x.input.files[0].name, file: body });
       }).then(function (out) { if (!out.ok) throw out; x.input.value = ''; });
     }, Promise.resolve()).then(function () { uploading = false; then(); })
-      .catch(function (out) { uploading = false; say(out && out.error ? a.error(out) : 'الملف مااترفعش، جرب تاني'); });
+      .catch(function (out) { uploading = false; a.say(out && out.error ? a.error(out) : 'الملف مااترفعش، جرّب تاني'); });
   }
 
-  /* ---------- list and one batch ---------- */
+  /* ---------- what is due from her in the batches ---------- */
 
-  function view(v, owner) {
-    var b = state.batch && one(d().batches, state.batch);
-    if (b) return batch(v, b, owner);
-    if (owner) v.appendChild(row([btn('+ مجموعة جديدة', 'fill', function () { open({ kind: 'batch', key: String(Math.random()).slice(2) + Date.now() }); })]));
-    v.appendChild(el('h2', { text: 'المجموعات' }));
-    if (!d().batches.length) v.appendChild(el('div', { 'class': 'empty', text: owner ? 'لسه مفيش مجموعات' : 'لسه مفيش مجموعات، رئيس مجلس الإدارة هو اللي بيفتحها' }));
+  function dueWork() {
+    var out = [], now = new Date(), clock = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
     d().batches.forEach(function (b) {
-      var all = sessionsOf(b.id), done = all.filter(function (s) { return s.status === 'done'; }).length;
-      var next = all.filter(function (s) { return s.status !== 'done'; })[0];
-      v.appendChild(el('div', { 'class': 'card' }, [
-        el('div', { 'class': 'title', text: b.course }), line('الكود', ui.ltr(b.id)), line('الحالة', B_STATUS[b.status]),
-        line('الطلبة', String(studentsOf(b.id).filter(function (s) { return s.status !== 'Withdrawn'; }).length)),
-        all.length ? line('السيشنز', 'خلص ' + done + ' من ' + all.length) : null,
-        next && b.status !== 'Cancelled' ? line('السيشن الجاية', dayText(next.date) + '، ' + clock(b.time)) : null,
-        row([btn('افتحها', 'main', function () { state.batch = b.id; a.render(); window.scrollTo(0, 0); })])
-      ]));
-    });
-  }
-
-  function batch(v, b, owner) {
-    var all = sessionsOf(b.id), students = studentsOf(b.id), live = b.status === 'Planned' || b.status === 'Running';
-    var done = all.filter(function (s) { return s.status === 'done'; });
-    v.appendChild(row([btn('كل المجموعات', 'gold', function () { state.batch = ''; a.render(); })]));
-    v.appendChild(el('h2', { text: b.course }));
-    v.appendChild(el('div', { 'class': 'card' }, [
-      line('الكود', ui.ltr(b.id)), line('الحالة', B_STATUS[b.status]), line('النوع', (b.delivery === 'Offline' ? 'أوفلاين' : 'أونلاين') + '، ' + (b.type === 'P' ? 'Private' : 'Group')),
-      line('الميعاد', clock(b.time) + ' بتوقيت مصر'), line('اللينك أو المكان', b.place || 'لسه مش محدد'),
-      owner ? manage(b, all, done) : null,
-      !owner && b.status !== 'Cancelled' && students.length ? row([btn('رسالة جاهزة للمجموعة', '', function () { open({ kind: 'message', batchId: b.id }); })]) : null
-    ]));
-
-    v.appendChild(el('h2', { text: 'الطلبة (' + students.filter(function (s) { return s.status !== 'Withdrawn'; }).length + ')' }));
-    if (!owner && live) {
-      var free = d().registrations.filter(function (r) {
-        return !r.status && r.course === b.course && r.format === (b.type === 'P' ? 'Private' : 'Group') && !d().students.some(function (s) { return s.registration_id === r.id; });
-      });
-      if (free.length) {
-        var pick = select(free.map(function (r) { var l = one(d().leads, r.lead_id); return [r.lead_id, l.name + (l.delivery !== b.delivery ? (l.delivery === 'Offline' ? '، كان عايز أوفلاين' : '، كان عايز أونلاين') : '')]; }));
-        v.appendChild(el('div', { 'class': 'card' }, [field('مسجلين ولسه من غير مجموعة', pick), row([btn('ضيفه للمجموعة', 'main', function () { submit({ kind: 'enroll', leadId: pick.value, batchId: b.id }); })])]));
+      if (!live(b) || !onRoll(b.id).length) return;
+      var all = sessionsOf(b.id), next = all.filter(function (s) { return !isDone(s); })[0];
+      if (next && next.date <= today() && !waiting('session', next.id)) {
+        var late = next.date < today(), ready = late || clock >= b.time, roll = onRoll(b.id);
+        out.push({
+          key: 's' + next.id, rank: late ? 1 : ready ? 4.5 : 6.8, at: next.date + ' ' + b.time, late: late, icon: 'cal', title: g('سجّلي حضور سيشن ', 'حضور سيشن ') + next.no, sub: a.bits([b.course, roll.length + ' طلبة', a.near(next.date, today()) + ' ' + a.clock(b.time)]),
+          hero: function () { return [div('row', roll.slice(0, 7).map(function (x) { return av(a.letter(nameOf(x)), 'sm'); })), btns(btn('سجّلي الحضور', 'p', function () { a.go('session', next.id); }, 'check'))]; },
+          open: function () { a.go('session', next.id); }
+        });
       }
-    }
-    if (!students.length) v.appendChild(el('div', { 'class': 'empty', text: 'لسه مفيش طلبة في المجموعة' }));
-    students.forEach(function (s) { v.appendChild(student(s, b, done, owner)); });
-
-    v.appendChild(el('h2', { text: 'السيشنز' }));
-    all.forEach(function (s) { v.appendChild(session(s, b, students, owner)); });
-  }
-
-  function student(s, b, done, owner) {
-    var tasks = done.filter(function (x) { return received(x, s); }).length;
-    var gaps = owner && d().gaps[s.id];
-    var card = el('div', { 'class': 'card' }, [
-      el('div', { 'class': 'title', text: nameOf(s) }), line('الاسم في الشهادة', ui.ltr(s.name_en)), line('رقم الطالب', ui.ltr(s.student_no)), line('الحالة', S_STATUS[s.status]),
-      done.length && s.status !== 'Withdrawn' ? line('التاسكات', tasks + ' من ' + done.length) : null, line('المشروع', PROJECT[s.project]), s.cert_no ? line('رقم الشهادة', ui.ltr(s.cert_no)) : null,
-      gaps && b.status !== 'Planned' ? line('الشهادة', gaps.length ? gaps.join('، ') : 'جاهزة تطلع') : null
-    ]);
-    var r = row([]);
-    if (s.cert_no) { r.appendChild(certButton(s.id)); if (b.delivery === 'Offline') r.appendChild(certButton(s.id, true)); }
-    if (!owner && s.status !== 'Withdrawn' && s.project !== 'Accepted' && done.length) {
-      r.appendChild(btn('مشروعه وصل', '', function () { open({ kind: 'project', studentId: s.id }); }));
-    }
-    if (owner && s.status !== 'Withdrawn') r.appendChild(btn('تصحيح الاسم', '', function () { open({ kind: 'fixName', studentId: s.id }); }));
-    if (r.childNodes.length) card.appendChild(r);
-    return card;
-  }
-
-  function session(s, b, students, owner) {
-    var seen = {};
-    d().attendance.forEach(function (x) { if (x.id.indexOf(s.id + '|') === 0) seen[x.id.split('|')[1]] = x.state; });
-    var away = students.filter(function (x) { return seen[x.id] && seen[x.id] !== 'present'; });
-    var here = students.filter(function (x) { return seen[x.id] === 'present'; }).length;
-    var got = students.filter(function (x) { return received(s, x); }).length;
-    var isDone = s.status === 'done', today = d().today;
-    var card = el('div', { 'class': 'card' }, [
-      el('div', { 'class': 'title', text: 'سيشن ' + s.no + '، ' + dayText(s.date) }),
-      isDone ? line('حضر', here + ' من ' + Object.keys(seen).length) : null,
-      away.length ? line('ما حضروش', away.map(function (x) { return nameOf(x) + (seen[x.id] === 'recording' ? ' (شاف التسجيل)' : ''); }).join('، ')) : null,
-      isDone ? line('التاسكات اللي وصلت', String(got)) : null, isDone ? line('التسجيل', s.recording ? 'اتبعت' : 'لسه') : null
-    ]);
-    var r = row([]);
-    if (!owner && b.status !== 'Cancelled') {
-      var pending = ['session', 'recording', 'homework'].filter(function (k) { return waiting(k, s.id); });
-      if (pending.length) card.appendChild(meta('مستني موافقة الـ CEO: ' + pending.map(function (k) { return KINDS[k]; }).join('، ')));
-      if (s.date <= today && !waiting('session', s.id)) r.appendChild(btn(isDone ? 'تعديل الحضور' : 'سجّل الحضور', isDone ? '' : 'main', function () { open({ kind: 'session', sessionId: s.id }); }));
-      if (isDone && !waiting('homework', s.id)) r.appendChild(btn('تاسكات وصلت', '', function () { open({ kind: 'homework', sessionId: s.id }); }));
-      if (isDone && !waiting('recording', s.id)) r.appendChild(btn(s.recording ? 'غيّر لينك التسجيل' : 'لينك التسجيل', '', function () { open({ kind: 'recording', sessionId: s.id }); }));
-    }
-    if (owner && !isDone && b.status !== 'Cancelled') r.appendChild(btn('غيّر الميعاد', '', function () { open({ kind: 'moveSession', sessionId: s.id }); }));
-    if (r.childNodes.length) card.appendChild(r);
-    return card;
-  }
-
-  /* Owner's buttons for one batch. */
-  function manage(b, all, done) {
-    if (b.status === 'Cancelled') return null;
-    var live = b.status === 'Planned' || b.status === 'Running', finished = all.length && done.length === all.length;
-    var mine = studentsOf(b.id).filter(function (s) { return d().gaps[s.id]; });
-    var ready = mine.filter(function (s) { return !d().gaps[s.id].length; });
-    var r = row([]);
-    if (ready.length) {
-      r.appendChild(btn('طلّع الشهادات (' + ready.length + ')', 'main', function () {
-        var rest = mine.length - ready.length;
-        if (window.confirm('تطلع الشهادة لـ: ' + ready.map(nameOf).join('، ') + (rest ? '\n\nفيه طلبة لسه ما كملوش: ' + rest + '. القاعدة إن الشهادات تطلع للمجموعة مع بعض. تكمل؟' : ''))) {
-          send('certify', { id: b.id }, 'الشهادات طلعت، والرسايل في المهام');
-        }
-      }));
-    }
-    if (live) {
-      r.appendChild(btn('اللينك أو المكان', '', function () { open({ kind: 'batchPlace', batchId: b.id }); }));
-      r.appendChild(btn('عدد السيشنز', '', function () { open({ kind: 'sessionCount', batchId: b.id }); }));
-    }
-    if (finished && b.status === 'Running') {
-      r.appendChild(btn('اقفل المجموعة', '', function () { if (window.confirm('اللي ما كملش هيتسجل «ما كملش»، ويقدر ياخد شهادته بعدين لو كمّل. تقفلها؟')) send('closeBatch', { id: b.id }, 'اتقفلت'); }));
-    }
-    if (live && !finished) {
-      r.appendChild(btn('إلغاء المجموعة', '', function () { if (window.confirm('تلغي المجموعة ' + b.id + '؟ كل اللي دفع ليه استرداد كامل. مش هتقدر ترجّعها.')) send('cancelBatch', { id: b.id }, 'اتلغت'); }));
-    }
-    return r.childNodes.length ? r : null;
-  }
-
-  /* ---------- forms ---------- */
-
-  function formView(v) {
-    var f = state.form, card = el('div', { 'class': 'card' });
-    var add = function (n) { if (n) card.appendChild(n); return n; };
-    var title = function (t) { v.appendChild(el('h2', { text: t })); };
-    var end = function (text, fn) { add(row([btn(text, 'main', fn), back()])); v.appendChild(card); };
-    var own = function (action, values, done) { send(action, values, done, function () { state.form = null; }); };
-    var s = f.sessionId && one(d().sessions, f.sessionId), b = one(d().batches, f.batchId || (s && s.batch_id)), st = f.studentId && one(d().students, f.studentId);
-
-    if (f.kind === 'session') {
-      title('حضور سيشن ' + s.no);
-      add(meta('كله «حضر». غيّر بس اللي غاب.'));
-      var states = {}, old = {};
-      d().attendance.forEach(function (x) { old[x.id] = x.state; });
-      var kinds = ['present', 'absent'].concat(b.delivery === 'Online' ? ['recording'] : []);
-      studentsOf(b.id).filter(function (x) { return x.status === 'Active'; }).forEach(function (x) {
-        states[x.id] = select(kinds.map(function (k) { return [k, SEEN[k]]; }), old[s.id + '|' + x.id] || 'present');
-        add(field(nameOf(x), states[x.id]));
-      });
-      return end('ابعت للـ CEO', function () {
-        var out = {};
-        Object.keys(states).forEach(function (k) { out[k] = states[k].value; });
-        submit({ kind: 'session', sessionId: s.id, states: out }, f);
-      });
-    }
-    if (f.kind === 'homework') {
-      title('تاسك سيشن ' + s.no + ' وصل من مين؟');
-      var boxes = {}, files = {};
-      studentsOf(b.id).filter(function (x) { return x.status !== 'Withdrawn'; }).forEach(function (x) {
-        if (received(s, x)) return add(meta('✓ ' + nameOf(x) + '، متسجل'));
-        var c = check(nameOf(x)), pick = el('input', { type: 'file', 'aria-label': 'ملف ' + nameOf(x) });
-        pick.addEventListener('change', function () { if (pick.files[0]) c.box.checked = true; });
-        boxes[x.id] = c.box; files[x.id] = pick; add(c.node); add(pick);
-      });
-      add(meta('الملف اختياري، ولو اخترته هيتحفظ في فولدر الباتش.'));
-      return end('ابعت للـ CEO', function () {
-        var ids = Object.keys(boxes).filter(function (k) { return boxes[k].checked; });
-        upload(ids.filter(function (k) { return files[k].files[0]; }).map(function (k) { return { input: files[k], studentId: k, sessionId: s.id }; }), function () {
-          submit({ kind: 'homework', sessionId: s.id, ids: ids }, f);
+      all.forEach(function (s) {
+        if (isDone(s) && !s.recording && !waiting('recording', s.id)) out.push({
+          key: 'r' + s.id, rank: 6, at: s.date, late: s.date < today(), icon: 'link', title: 'لينك تسجيل سيشن ' + s.no, sub: a.bits([b.course, a.near(s.date, today())]),
+          hero: function () { return [btns(btn('ضيفي اللينك', 'p', function () { a.go('recording', s.id); }, 'link'))]; }, open: function () { a.go('recording', s.id); }
         });
       });
-    }
-    if (f.kind === 'recording') {
-      title('تسجيل سيشن ' + s.no);
-      var link = input({ type: 'url', dir: 'ltr', placeholder: 'https://' }, s.recording);
-      add(field('لينك التسجيل على Google Drive', link)); add(meta('التطبيق هيجهز رسالة الجروب ورسالة لكل واحد غاب.'));
-      return end('ابعت للـ CEO', function () { submit({ kind: 'recording', sessionId: s.id, link: link.value }, f); });
-    }
-    if (f.kind === 'project') {
-      title('مشروع تخرج: ' + nameOf(st));
-      var note = area('', 'ملاحظة'), work = el('input', { type: 'file' });
-      add(meta('رئيس مجلس الإدارة هيشوف المشروع ويقرر: اتقبل، أو محتاج تعديل.')); add(field('ملف المشروع، هيتحفظ في فولدر الباتش', work)); add(field('ملاحظة (لو فيه)', note));
-      return end('ابعت للـ CEO', function () {
-        upload(work.files[0] ? [{ input: work, studentId: st.id }] : [], function () { submit({ kind: 'project', studentId: st.id, note: note.value }, f); });
-      });
-    }
-    if (f.kind === 'withdraw') {
-      var lead = one(d().leads, f.leadId), why = area('', 'السبب');
-      title('عايز ينسحب: ' + lead.name);
-      add(meta('من غير أي وعد للعميل. رئيس مجلس الإدارة هو اللي بيقرر، والرد هيظهر في المهام.')); add(field('قال إيه', why));
-      return end('ابعت للـ CEO', function () { submit({ kind: 'withdraw', leadId: lead.id, note: why.value }, f); });
-    }
-    if (f.kind === 'message') return messageForm(f, b, card, title, add, end);
-
-    /* the owner's own forms */
-    if (f.kind === 'batch') {
-      title('مجموعة جديدة');
-      var course = select(d().lists.courses), type = select([['G', 'Group، جماعي'], ['P', 'Private، فردي']]), delivery = select([['Online', 'أونلاين'], ['Offline', 'أوفلاين']]);
-      var start = input({ type: 'date' }), time = input({ type: 'time' }, '19:00'), count = input({ inputmode: 'numeric', dir: 'ltr' }), place = input({}, '');
-      var days = DAYS.map(function (x) { return check(x); });
-      var hint = el('label', {}), sync = function () { var c = d().counts[course.value]; hint.textContent = 'عدد السيشنز، من ' + c[0] + ' إلى ' + c[1]; };
-      course.addEventListener('change', sync); sync();
-      count.id = 'b-count'; hint.setAttribute('for', 'b-count');
-      add(field('الكورس', course)); add(field('النوع', type)); add(field('أونلاين ولا أوفلاين', delivery)); add(field('أول سيشن', start)); add(field('الساعة بتوقيت مصر', time));
-      add(el('div', {}, [el('label', { text: 'أيام السيشنز في الأسبوع' })].concat(days.map(function (x) { return x.node; }))));
-      add(el('div', {}, [hint, count])); add(field('اللينك أو المكان (ممكن بعدين)', place));
-      start.addEventListener('change', function () { if (start.value) days[weekday(start.value)].box.checked = true; });
-      return end('افتح المجموعة', function () {
-        own('batch', { key: f.key, course: course.value, type: type.value, delivery: delivery.value, start: start.value, time: time.value, count: count.value, place: place.value,
-          days: days.map(function (x, i) { return x.box.checked ? i : -1; }).filter(function (i) { return i > -1; }) }, 'المجموعة اتفتحت');
-      });
-    }
-    if (f.kind === 'moveSession') {
-      title('ميعاد جديد لسيشن ' + s.no);
-      var to = input({ type: 'date', min: d().today });
-      add(line('الميعاد الحالي', dayText(s.date))); add(field('الميعاد الجديد', to));
-      add(meta('لو الميعاد الجديد عدّى سيشن بعدها، التطبيق هيزق الباقي على نفس أيام المجموعة. ورسالة الجروب هتستنى موافقتك.'));
-      return end('غيّر', function () { own('moveSession', { id: s.id, date: to.value }, 'اتغيّر'); });
-    }
-    if (f.kind === 'batchPlace') {
-      title('اللينك أو المكان');
-      var where = input({}, b.place); add(field('هيظهر في رسالة المواعيد', where));
-      return end('احفظ', function () { own('batchPlace', { id: b.id, place: where.value }, 'اتحفظ'); });
-    }
-    if (f.kind === 'sessionCount') {
-      title('عدد السيشنز');
-      var c2 = d().counts[b.course], n = input({ inputmode: 'numeric', dir: 'ltr' }, String(sessionsOf(b.id).length));
-      add(field('من ' + c2[0] + ' إلى ' + c2[1], n));
-      return end('احفظ', function () { own('sessionCount', { id: b.id, count: n.value }, 'اتحفظ'); });
-    }
-    if (f.kind === 'fixName') {
-      title('تصحيح الاسم: ' + nameOf(st));
-      var nameEn = input({ dir: 'ltr', autocomplete: 'off' }, st.name_en); add(field('الاسم بالإنجليزي', nameEn));
-      if (st.cert_no) add(meta('الشهادة هتتصلّح بنفس الرقم، ورسالة للطالب هتنزل في المهام.'));
-      return end('احفظ', function () { own('fixName', { id: st.id, name_en: nameEn.value }, 'اتصلّح'); });
-    }
+    });
+    return out;
   }
 
-  function messageForm(f, b, card, title, add, end) {
-    var lead = f.leadId && one(d().leads, f.leadId);
-    title('رسالة جاهزة: ' + (lead ? lead.name : b.course));
+  /* ---------- list, and one batch at a glance ---------- */
+
+  function progress(all) { var hit = false; return a.prog(all.map(function (s) { if (isDone(s)) return 'd'; if (!hit) { hit = true; return 'n'; } return ''; })); }
+  function rate(id) { var n = 0, all = 0; sessionsOf(id).forEach(function (s) { var x = seen(s); Object.keys(x).forEach(function (k) { all++; if (x[k] === 'present') n++; }); }); return all ? Math.round(n / all * 100) + '%' : '—'; }
+  function short(b) {
+    var all = sessionsOf(b.id), done = all.filter(isDone).length, next = all.filter(function (s) { return !isDone(s); })[0], n = here(b.id).length;
+    return el('button', { type: 'button', 'class': 'card stack s', style: 'text-align:start;color:inherit', click: function () { a.go('batch', b.id); } }, [
+      div('between', [t(b.course), tag(B_STATUS[b.status][0], B_STATUS[b.status][1])]), m(a.bits([a.ltr(b.id), place(b), n + (n > 2 && n < 11 ? ' طلبة' : ' طالب')])),
+      all.length && b.status !== 'Cancelled' ? progress(all) : null,
+      all.length && b.status !== 'Cancelled' ? m(next ? a.bits(['سيشن ' + next.no + ' من ' + all.length, a.near(next.date, today()) + ' ' + a.clock(b.time)]) : 'خلصت ' + done + ' سيشن') : null]);
+  }
+  function running() { return d().batches.filter(live).map(short); }
+  function listView(v) {
+    var on = d().batches.filter(live), off = d().batches.filter(function (b) { return !live(b); });
+    if (a.owner()) v.appendChild(btns(btn('مجموعة جديدة', 'p', function () { a.go('newBatch', String(Math.random()).slice(2) + Date.now()); }, 'plus')));
+    a.add(v, on.map(short));
+    if (!d().batches.length) v.appendChild(a.empty(a.owner() ? 'لسه مفيش مجموعات' : 'لسه مفيش مجموعات، رئيس مجلس الإدارة هو اللي بيفتحها'));
+    if (off.length) a.add(v, [a.sec('اللي فاتت'), off.map(short)]);
+    return { title: 'المجموعات', sub: on.length ? 'شغالة وجاية: ' + on.length : '' };
+  }
+
+  /* who needs a word: two tasks in a row missed, or money left */
+  function care(b) {
+    var done = sessionsOf(b.id).filter(isDone), i = done.length - 2, out = [];
+    onRoll(b.id).forEach(function (s) {
+      var owes = left(s);
+      if (i > 0 && !received(done[i], s) && !received(done[i - 1], s)) out.push([s, 'ما سلّمش تاسكين ورا بعض', 'رسالة', '']);
+      if (owes > 0) out.push([s, 'باقي ' + a.money(owes, curOf(s)), 'تذكير', 'balance']);
+    });
+    return out;
+  }
+  function free(b) {
+    var asked = {};
+    d().requests.forEach(function (r) { if (r.status === 'new' && r.kind === 'enroll') asked[r.lead_id] = 1; });
+    return d().registrations.filter(function (r) {
+      return !r.status && !asked[r.lead_id] && r.course === b.course && r.format === (b.type === 'P' ? 'Private' : 'Group') && !d().students.some(function (s) { return s.registration_id === r.id; });
+    });
+  }
+  function batchView(v, id) {
+    var b = one(d().batches, id), him = a.owner();
+    if (!b) return gone(v);
+    var all = sessionsOf(id), done = all.filter(isDone), next = all.filter(function (s) { return !isDone(s); })[0], people = here(id), isLive = live(b), owe = people.filter(function (s) { return left(s) > 0; });
+    var num = function (n, text, fn) { return el(fn ? 'button' : 'div', { type: fn ? 'button' : null, click: fn || null }, [el('b', { text: n }), m(text)]); };
+    v.appendChild(a.card(div('stack s', [div('between', [t(next ? 'سيشن ' + next.no + ' من ' + all.length : 'خلصت ' + done.length + ' سيشن'), all.length ? m((next ? 'تخلص ' : 'خلصت ') + a.near(all[all.length - 1].date, today())) : null]), progress(all),
+      div('four', [num(String(people.length), 'طلبة'), num(rate(id), 'حضور'), num(done.filter(function (s) { return s.recording; }).length + '/' + done.length, 'تسجيلات'), num(String(owe.length), 'عليه باقي', owe.length ? function () { a.go('people', { title: 'لسه عليهم باقي', ids: owe.map(function (s) { return s.lead_id; }) }); } : null)])])));
+    var mine = d().requests.filter(function (r) { return r.status === 'new' && ((r.data.session_id || '').indexOf(id + '-S') === 0 || r.data.batch_id === id); });
+    if (mine.length && !him) v.appendChild(a.note('clock', 'مستني موافقة ' + CEO + ': ' + mine.map(function (r) { return KINDS[r.kind]; }).join('، ')));
+    if (him && done.length && people.some(function (s) { return d().gaps[s.id]; })) {
+      var ready = people.filter(function (s) { return d().gaps[s.id] && !d().gaps[s.id].length; }).length;
+      v.appendChild(a.card(li(av('cert'), 'الشهادات', ready ? 'جاهزين: ' + ready : 'مين ناقصه إيه', ready ? tag('جاهزة', 'ok') : null, function () { a.go('certs', id); }), 'flat'));
+    }
+    var need = isLive ? care(b) : [];
+    if (need.length) a.add(v, [a.sec('محتاجين متابعة', String(need.length)), a.card(need.map(function (x) {
+      return li(av(a.letter(nameOf(x[0]))), nameOf(x[0]), x[1], tag(x[2], 'gold'), function () { if (him) a.go('student', x[0].id); else a.go('message', { leadId: x[0].lead_id, key: x[3] }); });
+    }), 'flat')]);
+    if (done.length && people.length) {
+      var got = 0; done.forEach(function (s) { people.forEach(function (x) { if (received(s, x)) got++; }); });
+      v.appendChild(a.card([div('between', [t('التاسكات'), m(got + ' من ' + done.length * people.length + ' وصلوا')]), div('hbar', el('i', { style: 'width:' + Math.round(got / (done.length * people.length) * 100) + '%' }))]));
+    }
+    if (next && b.status !== 'Cancelled') {
+      a.add(v, [a.sec('السيشن الجاية'), a.card(div('stack s', [t(a.bits([a.near(next.date, today()), a.clock(b.time) + ' بتوقيت مصر'])), m(b.place ? a.bits([a.bdi(b.place)]) : 'اللينك أو المكان لسه مش محدد'),
+        him ? div('chips', [chip('غيّر الميعاد', 'cal', function () { a.go('moveSession', next.id); }), chip(b.delivery === 'Offline' ? 'المكان' : 'اللينك', 'link', function () { a.go('batchPlace', id); }), chip('عدد السيشنز', '', function () { a.go('sessionCount', id); }),
+          chip('إلغاء المجموعة', '', function () { sure('تلغي المجموعة؟', 'كل اللي دفع ليه استرداد كامل. مش هتقدر ترجّعها.', 'ألغيها', function () { a.send('cancelBatch', { id: id }, 'اتلغت'); }); }, 'bad')])
+          : next.date <= today() && onRoll(id).length && !waiting('session', next.id) ? btns(btn('سجّلي الحضور', 'p s', function () { a.go('session', next.id); }, 'check')) : null]))]);
+    }
+    var out = !him && isLive ? free(b) : [];
+    a.add(v, a.sec('الطلبة', String(people.length)));
+    if (out.length) v.appendChild(btns(btn('ضيفي طلبة (' + out.length + ' مستنيين مجموعة)', 'p', function () { a.go('addStudents', id); }, 'plus')));
+    var list = studentsOf(id);
+    a.add(v, list.length ? a.card(list.map(function (s) {
+      var n = done.filter(function (x) { return received(x, s); }).length;
+      return li(av(a.letter(nameOf(s))), nameOf(s), a.bits([S_STATUS[s.status], done.length && s.status !== 'Withdrawn' ? 'تاسكات ' + n + ' من ' + done.length : '', PROJECT[s.project]]), null, function () { a.go('student', s.id); });
+    }), 'flat') : a.empty('لسه مفيش طلبة في المجموعة'));
+    if (!him && b.status !== 'Cancelled' && list.length) v.appendChild(btns(btn('رسالة جاهزة للمجموعة', 's', function () { a.go('message', { batchId: id }); }, 'chat')));
+    if (all.length) a.add(v, [a.sec('السيشنز', done.length + ' من ' + all.length), a.card(all.map(function (s) {
+      var x = seen(s), ks = Object.keys(x), p = ks.filter(function (k) { return x[k] === 'present'; }).length;
+      return li(isDone(s) ? av('check', 'ok sm') : av(s.no, 'sm'), 'سيشن ' + s.no, a.bits([a.near(s.date, today()), isDone(s) ? 'حضر ' + p + ' من ' + ks.length : '', isDone(s) && !s.recording ? 'التسجيل لسه' : '']), null, function () { a.go('sessionInfo', s.id); });
+    }), 'flat')]);
+    return { title: b.course, sub: a.bits([place(b), b.type === 'P' ? 'Private' : 'Group', daysOf(b) + ' ' + a.clock(b.time), a.ltr(b.id)]), end: null };
+  }
+  function chip(text, icon, fn, cls) { return el('button', { type: 'button', 'class': 'chip ' + (cls || ''), click: fn }, [icon ? ic(icon, 16) : null, text]); }
+
+  function studentView(v, id) {
+    var s = one(d().students, id), him = a.owner();
+    if (!s) return gone(v);
+    var b = one(d().batches, s.batch_id), done = sessionsOf(s.batch_id).filter(isDone), gaps = him && d().gaps[id], n = done.filter(function (x) { return received(x, s); }).length, owes = left(s);
+    var came = done.filter(function (x) { return seen(x)[id] === 'present'; }).length;
+    v.appendChild(a.card([a.kv('الاسم في الشهادة', a.ltr(s.name_en)), a.kv('رقم الطالب', a.ltr(s.student_no)), a.kv('الحالة', S_STATUS[s.status]), done.length ? a.kv('الحضور', came + ' من ' + done.length) : null, done.length ? a.kv('التاسكات', n + ' من ' + done.length) : null,
+      a.kv('المشروع', PROJECT[s.project]), owes ? a.kv('الباقي عليه', a.money(owes, curOf(s))) : null, s.cert_no ? a.kv('رقم الشهادة', a.ltr(s.cert_no)) : null]));
+    if (gaps && b.status !== 'Planned') v.appendChild(a.note(gaps.length ? 'alert' : 'check', gaps.length ? 'الشهادة ناقصها: ' + gaps.join('، ') : 'الشهادة جاهزة تطلع'));
+    if (s.cert_no) v.appendChild(btns(certButton(id, false), b.delivery === 'Offline' ? certButton(id, true) : null));
+    if (!him && s.status !== 'Withdrawn' && s.project !== 'Accepted' && done.length) v.appendChild(btns(btn('مشروع التخرج وصل', 'p', function () { a.go('project', id); }, 'file')));
+    if (him && s.status !== 'Withdrawn') v.appendChild(btns(btn('تصحيح الاسم', '', function () { a.go('fixName', id); }, 'edit')));
+    if (s.card_no && s.status !== 'Withdrawn') v.appendChild(a.ops.cardPart(s, nameOf(s)));
+    v.appendChild(a.card(li(ic('user', 24), 'ملف العميل', 'الدفع والمتابعة والحكاية كلها', null, function () { a.go('customer', s.lead_id); }), 'flat'));
+    return { title: nameOf(s), sub: a.bits([b.course, a.ltr(b.id)]) };
+  }
+
+  function sessionInfo(v, id) {
+    var s = one(d().sessions, id);
+    if (!s) return gone(v);
+    var b = one(d().batches, s.batch_id), x = seen(s), list = studentsOf(s.batch_id), away = list.filter(function (y) { return x[y.id] && x[y.id] !== 'present'; }), got = list.filter(function (y) { return received(s, y); }), fin = isDone(s), him = a.owner();
+    if (fin) v.appendChild(a.card([a.kv('حضر', list.filter(function (y) { return x[y.id] === 'present'; }).length + ' من ' + Object.keys(x).length),
+      a.kv('ما حضروش', away.map(function (y) { return nameOf(y) + (x[y.id] === 'recording' ? ' (شاف التسجيل)' : ''); }).join('، ')), a.kv('تاسكات وصلت', got.length ? got.map(nameOf).join('، ') : 'لسه'), a.kv('التسجيل', s.recording ? 'اتبعت' : 'لسه')]));
+    else v.appendChild(a.card([t(a.near(s.date, today()) + ' ' + a.clock(b.time)), m('لسه ما اتسجلش حضورها')]));
+    if (!him && b.status !== 'Cancelled') {
+      var wait = ['session', 'homework', 'recording'].filter(function (k) { return waiting(k, id); });
+      if (wait.length) v.appendChild(a.note('clock', 'مستني موافقة ' + CEO + ': ' + wait.map(function (k) { return KINDS[k]; }).join('، ')));
+      if (s.date <= today() && !waiting('session', id) && onRoll(s.batch_id).length) v.appendChild(btns(btn(fin ? 'تعديل الحضور' : 'سجّلي الحضور', fin ? '' : 'p', function () { a.go('session', id); }, 'check')));
+      if (fin && !waiting('homework', id)) v.appendChild(btns(btn('تاسكات وصلت', '', function () { a.go('homework', id); }, 'file')));
+      if (fin && !waiting('recording', id)) v.appendChild(btns(btn(s.recording ? 'غيّري لينك التسجيل' : 'لينك التسجيل', '', function () { a.go('recording', id); }, 'link')));
+    }
+    if (him && !fin && b.status !== 'Cancelled') v.appendChild(btns(btn('غيّر الميعاد', '', function () { a.go('moveSession', id); }, 'cal')));
+    return { title: 'سيشن ' + s.no, sub: a.bits([b.course, a.near(s.date, today())]) };
+  }
+
+  /* ---------- her forms ---------- */
+
+  function sessionForm(v, f) {
+    f = key(f);
+    var s = one(d().sessions, f.id);
+    if (!s) return gone(v);
+    var b = one(d().batches, s.batch_id), old = f.states || seen(s), states = {}, count = t('');
+    var kinds = [['present', 'حضر'], ['absent', 'غاب']].concat(b.delivery === 'Online' ? [['recording', 'تسجيل']] : []);
+    var paint = function () {
+      var n = { present: 0, absent: 0, recording: 0 };
+      Object.keys(states).forEach(function (k) { n[states[k]]++; });
+      count.textContent = n.present + ' حضروا · ' + n.absent + ' غاب' + (b.delivery === 'Online' ? ' · ' + n.recording + ' تسجيل' : '');
+    };
+    var rows = onRoll(b.id).map(function (x) {
+      states[x.id] = kinds.some(function (k) { return k[0] === old[x.id]; }) ? old[x.id] : 'present';
+      var set = kinds.map(function (k) { return el('button', { type: 'button', 'data-v': k[0], 'aria-pressed': String(states[x.id] === k[0]), text: k[1], click: function () {
+        states[x.id] = k[0]; state.dirty = true;
+        set.forEach(function (q) { q.setAttribute('aria-pressed', String(q.getAttribute('data-v') === k[0])); }); paint();
+      } }); });
+      return div('li', [av(a.letter(nameOf(x)), 'sm'), div('grow t', nameOf(x)), el('div', { 'class': 'att', role: 'group', 'aria-label': nameOf(x) }, set)]);
+    });
+    if (!rows.length) return gone(v);
+    paint();
+    a.add(v, [a.card(rows, 'flat'), count, btns(btn('ابعتي للـ CEO', 'p', function () { submit({ kind: 'session', sessionId: s.id, states: states }, f); }, 'send')), a.sec('بعد السيشن')]);
+    if (isDone(s) && !waiting('recording', s.id)) v.appendChild(a.card(li(ic('link', 24), 'لينك تسجيل السيشن', s.recording ? 'اتبعت، وتقدري تغيّريه' : 'الصقيه والتطبيق يجهز الرسايل', null, function () { a.go('recording', s.id); }), 'flat'));
+    else v.appendChild(m('لما الـ CEO يوافق على الحضور، يظهرلك مكان لينك التسجيل. والتطبيق يجهز رسالة الجروب ورسالة لكل واحد غاب.'));
+    return { title: 'حضور سيشن ' + s.no, sub: 'الكل «حضر»، غيّري اللي غاب بس' };
+  }
+
+  function homeworkForm(v, f) {
+    f = key(f);
+    var s = one(d().sessions, f.id);
+    if (!s) return gone(v);
+    var people = here(s.batch_id), rows = {}, head = t(''), line = div('');
+    var paint = function () {
+      var n = people.filter(function (x) { return received(s, x) || (rows[x.id] && rows[x.id].pick.get()); }).length;
+      head.textContent = n + ' من ' + people.length + ' وصلوا';
+      line.replaceChildren(a.prog(people.map(function (_, i) { return i < n ? 'd' : ''; })));
+    };
+    var list = people.map(function (x) {
+      if (received(s, x)) return div('li', [div('check on', ic('check', 18, 3.4)), div('grow', [t(nameOf(x)), m('متسجل')])]);
+      var sub = m('لسه'), file = el('input', { type: 'file', 'aria-label': 'ملف ' + nameOf(x) });
+      var pick = a.checkbox((f.ids || []).indexOf(x.id) > -1, div('grow', [t(nameOf(x)), sub]));
+      var say = function () { sub.textContent = file.files[0] ? 'ملف: ' + file.files[0].name : pick.get() ? 'من غير ملف' : 'لسه'; paint(); };
+      pick.addEventListener('input', say); file.addEventListener('change', function () { if (file.files[0]) pick.set(true); state.dirty = true; say(); });
+      rows[x.id] = { pick: pick, file: file }; if (pick.get()) sub.textContent = 'من غير ملف';
+      return div('li', [pick, div('round file', [ic('upload', 19), file])]);
+    });
+    paint();
+    a.add(v, [head, line, a.card(list, 'flat'), m('الملف اختياري، ولو اتحط يتحفظ في فولدر المجموعة'), btns(btn('ابعتي للـ CEO', 'p', function () {
+      var ids = Object.keys(rows).filter(function (k) { return rows[k].pick.get(); });
+      upload(ids.filter(function (k) { return rows[k].file.files[0]; }).map(function (k) { return { input: rows[k].file, studentId: k, sessionId: s.id }; }), function () { submit({ kind: 'homework', sessionId: s.id, ids: ids }, f); });
+    }, 'send')), people.some(function (x) { return x.project !== 'Accepted'; }) ? btns(btn('مشروع تخرج وصل', 's', function () {
+      a.sheet('مشروع مين؟', div('white', people.filter(function (x) { return x.project !== 'Accepted'; }).map(function (x) { return li(av(a.letter(nameOf(x))), nameOf(x), PROJECT[x.project], null, function () { a.go('project', x.id); }); })));
+    }, 'file')) : null]);
+    return { title: 'تاسك سيشن ' + s.no, sub: 'وصل من مين؟' };
+  }
+
+  function recordingForm(v, f) {
+    f = key(f);
+    var s = one(d().sessions, f.id);
+    if (!s) return gone(v);
+    var box = a.field('لينك التسجيل على Google Drive', a.input({ type: 'url', dir: 'ltr', placeholder: 'https://', autocomplete: 'off' }, f.link || s.recording), a.paste(function () { return box; }));
+    a.add(v, [box, m('التطبيق يجهز رسالة الجروب، ورسالة لكل واحد غاب'), btns(btn('ابعتي للـ CEO', 'p', function () { submit({ kind: 'recording', sessionId: s.id, link: box.get() }, f); }, 'send'))]);
+    return { title: 'تسجيل سيشن ' + s.no, sub: a.bits([courseOf(s.batch_id), a.near(s.date, today())]) };
+  }
+
+  function projectForm(v, f) {
+    f = key(f);
+    var s = one(d().students, f.id);
+    if (!s) return gone(v);
+    var file = a.filePick('ملف المشروع', 'يتحفظ في فولدر المجموعة'), note = a.extra('ملاحظة', f.note);
+    a.add(v, [a.card(a.rail(['وصل', 'قرار ' + CEO, 'الشهادة'], 0)), file, note, btns(btn('ابعتي للـ CEO', 'p', function () {
+      upload(file.input.files[0] ? [{ input: file.input, studentId: s.id }] : [], function () { submit({ kind: 'project', studentId: s.id, note: note.get() }, f); });
+    }, 'send'))]);
+    return { title: 'مشروع تخرج', sub: a.bits([nameOf(s), courseOf(s.batch_id)]) };
+  }
+
+  function withdrawForm(v, f) {
+    f = key(f);
+    var l = one(d().leads, f.id), why = a.area(f.note, 'قال إيه');
+    if (!l) return gone(v);
+    a.add(v, [a.note('alert', 'من غير أي وعد للعميل. رئيس مجلس الإدارة هو اللي بيقرر، والرد هيظهرلك جاهز.'), div('lbl', 'قال إيه؟'), why, btns(btn('ابعتي للـ CEO', 'p', function () { submit({ kind: 'withdraw', leadId: l.id, note: why.value }, f); }, 'send'))]);
+    return { title: 'عايز ينسحب', sub: l.name };
+  }
+
+  /* Several paid students at once: each one goes up on its own, so each gets its own message for approval. */
+  function addStudents(v, id) {
+    var b = one(d().batches, id);
+    if (!b) return gone(v);
+    var list = free(b), now = onRoll(id), picks = {}, go = btn('اختاري الأول', 'p', send, 'plus');
+    var paint = function () { var n = Object.keys(picks).filter(function (k) { return picks[k].get(); }).length; go.lastChild.textContent = n ? 'ضيفي ' + n + ' للمجموعة' : 'اختاري الأول'; go.disabled = !n; };
+    function send() {
+      var ids = Object.keys(picks).filter(function (k) { return picks[k].get(); }), last = null, wrong = [];
+      if (state.busy) return;
+      state.busy = true; a.say('لحظة...');
+      ids.reduce(function (before, k) {
+        return before.then(function () { return a.call('submit', { kind: 'enroll', leadId: k, batchId: id }); }).then(function (out) { if (out.ok) last = out; else wrong.push(one(d().leads, k).name + ': ' + a.error(out)); });
+      }, Promise.resolve()).catch(function () { wrong.push('الاتصال قطع، راجعي القايمة'); }).then(function () {
+        state.busy = false;
+        if (last) { a.take(last); if (!wrong.length) a.leave(); a.render(); }
+        a.say(wrong.length ? wrong.join('، ') : 'اتبعتوا، مستنيين موافقة ' + CEO);
+      });
+    }
+    var rows = list.map(function (r) {
+      var l = one(d().leads, r.lead_id);
+      picks[l.id] = a.checkbox(l.delivery === b.delivery && (b.type !== 'P' || list.length === 1), div('row grow', [av(a.letter(l.name)), div('grow', [t(l.name), m(a.bits([l.delivery !== b.delivery ? 'كان عايز ' + (l.delivery === 'Offline' ? 'أوفلاين' : 'أونلاين') : place(b), Number(r.left) > 0 ? 'باقي ' + a.num(r.left) : 'دفع كامل']))])]));
+      picks[l.id].addEventListener('input', paint);
+      return div('li', picks[l.id]);
+    });
+    a.add(v, [a.sec('دفعوا ولسه من غير مجموعة', String(list.length)), rows.length ? a.card(rows, 'flat') : a.empty('مفيش حد مستني مجموعة في الكورس ده'), rows.length ? btns(go) : null, steps(0, 'رسالة المواعيد'), a.sec('في المجموعة دلوقتي', String(now.length)),
+      now.length ? a.card(div('row', [now.slice(0, 5).map(function (x) { return av(a.letter(nameOf(x))); }), div('grow m', now.map(nameOf).join('، '))])) : m('لسه مفيش')]);
+    if (rows.length) paint();
+    return { title: 'ضيفي طلبة', sub: a.bits([b.course, daysOf(b)]) };
+  }
+
+  /* ---------- a ready message, and its blanks ---------- */
+
+  function blanks(text) { var out = []; (text.match(/\{[^{}\n]+\}/g) || []).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); }); return out; }
+  /* A message and a box for every blank in it. A blank named in English is shown by its Arabic name. */
+  var HOLES = { refund_method_and_time: 'طريقة وميعاد رد المبلغ', place: 'المكان أو اللينك', form_link: 'لينك الاستبيان', drive_link: 'لينك التسجيل', schedule: 'المواعيد', software: 'البرنامج المطلوب', materials: 'المواد', name: 'الاسم', course: 'الكورس' };
+  function arabic(text) { return String(text).replace(/\{([a-z_]+)[^{}\n]*\}/g, function (all, k) { return HOLES[k] ? '{' + HOLES[k] + '}' : all; }); }
+  function filler(text) {
+    text = arabic(text);
+    var base = text, box = a.area(text, 'نص الرسالة'), holes = div('stack s'), values = {};
+    var fill = function () { box.value = blanks(base).reduce(function (out, k) { return values[k] ? out.split(k).join(values[k]) : out; }, base); box.dispatchEvent(new Event('fit')); };
+    var draw = function () {
+      holes.replaceChildren();
+      blanks(base).forEach(function (k) { var x = a.field(g('اكتبي: ', 'اكتب: ') + k.slice(1, -1), a.input({ autocomplete: 'off' }, values[k])); x.input.addEventListener('input', function () { values[k] = x.get().trim(); fill(); }); holes.appendChild(x); });
+    };
+    box.addEventListener('input', function () { base = box.value; values = {}; draw(); });
+    draw();
+    var out = div('stack s', [box, holes]);
+    out.get = function () { return box.value; };
+    out.set = function (x) { x = arabic(x); base = x; values = {}; box.value = x; draw(); };
+    return out;
+  }
+  function messageForm(v, f) {
+    var l = f.leadId && one(d().leads, f.leadId), b = f.batchId && one(d().batches, f.batchId);
+    if (!l && !b) return gone(v);
     var fits = d().ready.filter(function (r) {
       if (b) return r[2] === 'batch';
-      var reg = d().registrations.some(function (x) { return x.lead_id === lead.id && !x.status; }), cert = d().students.some(function (x) { return x.lead_id === lead.id && x.cert_no; });
-      return r[2] === 'any' || (r[2] === 'lead' && !reg) || (r[2] === 'student' && reg) || (r[2] === 'certified' && cert);
-    });
-    var key = select([['', 'اختار الرسالة']].concat(fits)), text = area('', 'نص الرسالة');
-    var load = function () {
-      text.value = '';
-      if (!key.value) return;
-      var wanted = key.value;
-      say('لحظة...');
-      a.call('preview', { key: wanted, leadId: f.leadId || '', batchId: f.batchId || '' }).then(function (out) {
-        if (key.value !== wanted) return;
-        if (!out.ok) return say(a.error(out));
-        say(''); text.value = out.text;
-      }).catch(function () { say('مفيش اتصال، جرب تاني'); });
+      var reg = d().registrations.some(function (x) { return x.lead_id === l.id && !x.status; }), cert = d().students.some(function (x) { return x.lead_id === l.id && x.cert_no; });
+      var owes = d().registrations.some(function (x) { return x.lead_id === l.id && !x.status && Number(x.left) > 0; });
+      return r[2] === 'any' || (r[2] === 'lead' && !reg) || (r[2] === 'student' && owes) || (r[2] === 'certified' && cert);
+    }), body = div('stack'), text = null, wanted = '';
+    var load = function (k) {
+      wanted = k; body.replaceChildren(m('لحظة...'));
+      a.call('preview', { key: k, leadId: f.leadId || '', batchId: f.batchId || '' }).then(function (out) {
+        if (wanted !== k) return;
+        if (!out.ok) { body.replaceChildren(a.note('alert', a.error(out))); return; }
+        show(out.text);
+      }).catch(function () { body.replaceChildren(a.note('alert', 'مفيش اتصال، جرّبي تاني')); });
     };
-    key.addEventListener('change', load);
-    add(field('الرسالة', key)); add(field('النص', text)); add(meta('لو فيه خانة بين { } اكتب مكانها قبل ما تبعت.'));
-    end('ابعت للـ CEO', function () { submit({ kind: 'message', key: key.value, leadId: f.leadId || '', batchId: f.batchId || '', text: text.value }, f); });
+    var show = function (x) {
+      text = filler(x); body.replaceChildren();
+      a.add(body, [div('lbl', 'المعاينة'), text, blanks(x).length ? a.note('edit', 'املي الخانة اللي بين { } قبل ما تبعتي') : null, steps(0, 'واتساب'),
+        btns(btn('ابعتي للـ CEO', 'p', function () { submit({ kind: 'message', key: wanted, leadId: f.leadId || '', batchId: f.batchId || '', text: text.get() }, f); }, 'send'))]);
+    };
+    var first = f.key && fits.some(function (r) { return r[0] === f.key; }) ? f.key : '';
+    if (!first && f.title) fits.forEach(function (r) { if (f.title.indexOf(r[1]) === 0) first = r[0]; });
+    a.add(v, [div('lbl', 'اختاري الرسالة'), a.chips(fits.map(function (r) { return [r[0], r[1]]; }), first, 'الرسالة', load), body]);
+    if (f.text && first) { wanted = first; show(f.text); } else if (first) load(first);
+    return { title: 'رسالة جاهزة', sub: l ? 'لـ ' + l.name : a.bits(['للمجموعة', b.course]) };
   }
 
-  /* ---------- owner: approval cards and due messages ---------- */
+  /* ---------- his forms ---------- */
 
-  /* Adds what is special about this kind; returns the extra answers for the "approve" button. */
-  function approval(r, put) {
-    var p = r.data, message = area(p.message, 'الرسالة'), answers = function () { return { message: message.value }; };
-    if (r.kind === 'session') {
-      put(line('حضر', p.present + ' من ' + p.total)); put(line('ما حضروش', p.away.length ? p.away.join('، ') : 'محدش'));
-      return function () { return {}; };
-    } else if (r.kind === 'homework') {
-      put(line('وصل من', p.names.join('، ')));
-      return function () { return {}; };
-    } else if (r.kind === 'recording') {
-      put(el('a', { href: p.link, target: '_blank', rel: 'noopener', text: 'افتح التسجيل' }));
-      var texts = p.messages.map(function (m) { var t = area(m.text, m.title); put(field(m.title, t)); return t; });
-      put(meta('لو مش عايز رسالة تتبعت، امسح نصها.'));
-      return function () { return { messages: texts.map(function (t) { return t.value; }) }; };
-    } else if (r.kind === 'project' || r.kind === 'withdraw') {
-      var isProject = r.kind === 'project';
-      if (!isProject) { put(line('دفع', p.paid + ' ' + p.currency)); }
-      var choice = select(isProject ? [['', 'اختار'], ['accepted', 'المشروع اتقبل'], ['changes', 'محتاج تعديل']]
-        : [['', 'اختار'], ['refund', 'انسحاب مع رد المبلغ كامل'], ['leave', 'انسحاب من غير رد فلوس'], ['reply', 'رد عليه بس، ولسه مكمّل']]);
-      var box = field('الرسالة اللي هتتبعت', message); box.hidden = true;
-      choice.addEventListener('change', function () {
-        box.hidden = !choice.value;
-        message.value = choice.value === 'changes' ? p.fix : choice.value === 'leave' || choice.value === 'reply' ? p.reply : p.message;
-      });
-      put(field('قرارك', choice)); put(box);
-      if (!isProject) put(warn('رد المبلغ متاح قبل بداية السيشن التانية، أو لو احنا اللي لغينا. لو انسحب، شيله كمان من فولدر Drive.'));
-      return function () { return { result: choice.value, message: message.value }; };
-    } else {
-      if (r.kind === 'enroll' && p.over) put(warn('المجموعة هتبقى ' + p.count + ' طالب، أكتر من المعتاد.'));
-      put(field('الرسالة اللي هتتبعت', message));
+  function own(action, values, done) { a.send(action, values, done, function () { a.leave(); }); }
+  function nextDay(day, days) { do { day = a.addDays(day, 1); } while (days.indexOf(a.weekday(day)) < 0); return day; }
+
+  function stepper(label, lo, hi, value) {
+    var i = a.input({ inputmode: 'numeric', dir: 'ltr', autocomplete: 'off' }, String(value)), step = function (k) { return function () { i.value = String(Math.max(lo, Math.min(hi, (Number(i.value) || lo) + k))); i.dispatchEvent(new Event('input', { bubbles: true })); }; };
+    return a.field(label, i, div('row', [btn('', 'sq s', step(-1), 'minus', 'أقل'), btn('', 'sq s', step(1), 'plus', 'أكتر')]));
+  }
+  function newBatch(v, ref) {
+    var course = '', box = div(''), count = null, note = a.note('cal', ''), days = {};
+    var type = a.seg([['G', 'Group'], ['P', 'Private']], 'G', 'النوع'), where = a.seg([['Online', 'أونلاين'], ['Offline', 'أوفلاين']], 'Online', 'أونلاين ولا أوفلاين');
+    var time = a.chips([['18:00', '6 م'], ['19:00', '7 م'], ['20:00', '8 م'], ['', 'ساعة تانية']], '19:00', 'الساعة', function (x) { other.hidden = !!x; calc(); }), other = a.field('الساعة', a.input({ type: 'time' }, '19:00'));
+    other.hidden = true;
+    var start = a.field('أول سيشن', a.input({ type: 'date' }), ic('cal')), link = a.field('اللينك أو المكان (ممكن بعدين)', a.input({ autocomplete: 'off' }));
+    var week = div('days', a.DAYS.map(function (x, i) {
+      var b = el('button', { type: 'button', 'class': 'chip', 'aria-pressed': 'false', 'aria-label': x, text: x === 'السبت' ? 'س' : x === 'الاثنين' ? 'ن' : x === 'الثلاثاء' ? 'ث' : x === 'الأربعاء' ? 'ر' : x === 'الخميس' ? 'خ' : x === 'الجمعة' ? 'ج' : 'ح',
+        click: function () { days[i] = !days[i]; b.setAttribute('aria-pressed', String(!!days[i])); state.dirty = true; if (start.get() && !chosen().some(function (k) { return k === a.weekday(start.get()); }) && chosen().length) start.set(nextDay(a.addDays(today(), -1), chosen())); else if (!start.get() && chosen().length) start.set(nextDay(today(), chosen())); calc(); } });
+      return b;
+    }));
+    function chosen() { return a.DAYS.map(function (_, i) { return days[i] ? i : -1; }).filter(function (i) { return i > -1; }); }
+    function calc() {
+      var s = start.get(), n = count ? Number(count.get()) : 0, list = chosen();
+      if (s && list.indexOf(a.weekday(s)) < 0) { days[a.weekday(s)] = true; week.children[a.weekday(s)].setAttribute('aria-pressed', 'true'); list = chosen(); }
+      var last = s; for (var i = 1; i < n && s; i++) last = nextDay(last, list);
+      note.lastChild.textContent = s && n ? 'التطبيق حسبها: آخر سيشن ' + a.dayName(last) : 'اختار الكورس واليوم، والتطبيق يحسب آخر سيشن';
     }
-    return answers;
+    var pick = a.chips(courses(), null, 'الكورس', function (c) { course = c; var x = d().counts[c]; count = stepper('عدد السيشنز (من ' + x[0] + ' إلى ' + x[1] + ')', x[0], x[1], x[0]); count.input.addEventListener('input', calc); box.replaceChildren(count); calc(); });
+    start.input.addEventListener('change', calc); calc();
+    a.add(v, [div('lbl', 'الكورس'), pick, type, where, div('lbl', 'أيام السيشنز'), week, div('lbl', 'الساعة بتوقيت مصر'), time, other, start, box, link, note, btns(btn('افتح المجموعة', 'p', function () {
+      own('batch', { key: ref, course: course, type: type.get(), delivery: where.get(), start: start.get(), time: time.get() || other.get(), count: count ? count.get() : '', place: link.get(), days: chosen() }, 'المجموعة اتفتحت');
+    }, 'check'))]);
+    return { title: 'مجموعة جديدة', sub: 'كله بالضغط' };
+  }
+  function moveForm(v, id) {
+    var s = one(d().sessions, id);
+    if (!s) return gone(v);
+    var to = a.field('الميعاد الجديد', a.input({ type: 'date', min: today() }), ic('cal'));
+    a.add(v, [a.shown('الميعاد الحالي', a.near(s.date, today())), to, a.note('alert', 'لو الميعاد الجديد عدّى سيشن بعدها، التطبيق هيزق الباقي على نفس أيام المجموعة. ورسالة الجروب هتستنى موافقتك.'), btns(btn('غيّر الميعاد', 'p', function () { own('moveSession', { id: id, date: to.get() }, 'اتغيّر'); }, 'check'))]);
+    return { title: 'ميعاد جديد لسيشن ' + s.no, sub: courseOf(s.batch_id) };
+  }
+  function placeForm(v, id) {
+    var b = one(d().batches, id), x = a.field('هيظهر في رسالة المواعيد', a.input({ autocomplete: 'off' }, b.place), a.paste(function () { return x; }));
+    a.add(v, [x, btns(btn('احفظ', 'p', function () { own('batchPlace', { id: id, place: x.get() }, 'اتحفظ'); }, 'check'))]);
+    return { title: 'اللينك أو المكان', sub: b.course };
+  }
+  function countForm(v, id) {
+    var b = one(d().batches, id), c = d().counts[b.course], x = stepper('من ' + c[0] + ' إلى ' + c[1], c[0], c[1], sessionsOf(id).length);
+    a.add(v, [x, btns(btn('احفظ', 'p', function () { own('sessionCount', { id: id, count: x.get() }, 'اتحفظ'); }, 'check'))]);
+    return { title: 'عدد السيشنز', sub: b.course };
+  }
+  function nameForm(v, id) {
+    var s = one(d().students, id), x = a.field('الاسم بالإنجليزي', a.input({ dir: 'ltr', autocomplete: 'off' }, s.name_en));
+    a.add(v, [x, s.cert_no ? a.note('cert', 'الشهادة هتتصلّح بنفس الرقم، ورسالة للطالب هتنزل عند ' + a.her() + '.') : null, s.card_no && s.status !== 'Withdrawn' ? a.note('idcard', 'كارت الـ ID هيتعمل تاني بنفس الرقم.') : null, btns(btn('احفظ', 'p', function () { own('fixName', { id: id, name_en: x.get() }, 'اتصلّح'); }, 'check'))]);
+    return { title: 'تصحيح الاسم', sub: nameOf(s) };
   }
 
-  function due(v) {
-    var list = d().due;
-    v.appendChild(el('h2', { text: 'رسايل المجموعات اللي ميعادها جه' + (list.length ? ' (' + list.length + ')' : '') }));
-    if (!list.length) v.appendChild(el('div', { 'class': 'empty', text: 'مفيش رسايل دلوقتي' }));
-    list.forEach(function (x) {
-      var t = area(x.message, 'الرسالة');
-      v.appendChild(el('div', { 'class': 'card' }, [
-        el('div', { 'class': 'title', text: x.title }), line('المجموعة', ui.ltr(x.batch_id)), field('الرسالة', t),
-        row([
-          btn('موافق', 'main', function () { send('remind', { id: x.id, ok: true, message: t.value }, 'اتبعتت للمهام'); }),
-          btn('مش محتاجينها', '', function () { send('remind', { id: x.id, ok: false }, 'اتشالت'); })
-        ])
-      ]));
-    });
+  /* who is ready for a certificate, and what the others still miss */
+  function certsView(v, id) {
+    var b = one(d().batches, id);
+    if (!b) return gone(v);
+    var list = here(id), ready = list.filter(function (s) { return !s.cert_no && d().gaps[s.id] && !d().gaps[s.id].length; }), miss = list.filter(function (s) { return d().gaps[s.id] && d().gaps[s.id].length; }), out = list.filter(function (s) { return s.cert_no; }), all = sessionsOf(id), fin = all.length && all.every(isDone);
+    a.add(v, [div('stats', [a.stat(String(ready.length), 'جاهزين', true), a.stat(String(miss.length), 'ناقصهم حاجة'), out.length ? a.stat(String(out.length), 'خدوها') : null]),
+      a.card(ready.concat(miss, out).map(function (s) {
+        var g2 = d().gaps[s.id] || [];
+        return li(av(a.letter(nameOf(s)), 'sm'), nameOf(s), s.cert_no ? a.bits([a.ltr(s.cert_no)]) : g2.length ? g2.join('، ') : 'تاسكات · مشروع · دفع', s.cert_no ? tag('طلعت', 'gold') : g2.length ? tag('ناقص', 'late') : av('check', 'ok sm'), function () { a.go('student', s.id); });
+      }), 'flat'), a.note('alert', 'القاعدة: الشهادات تطلع للمجموعة مع بعض'),
+      ready.length ? btns(btn('طلّع ' + (ready.length === 1 ? 'الشهادة' : ready.length === 2 ? 'الشهادتين' : ready.length + (ready.length < 11 ? ' شهادات' : ' شهادة')), 'p', function () {
+        sure('تطلّع الشهادات؟', 'لـ: ' + ready.map(nameOf).join('، ') + (miss.length ? '. وفيه ' + miss.length + ' لسه ما كملوش.' : ''), 'طلّعها', function () { a.send('certify', { id: id }, 'الشهادات طلعت، والرسايل عند ' + a.her()); });
+      }, 'cert')) : null,
+      fin && b.status === 'Running' ? btns(btn('اقفل المجموعة', 's', function () { sure('تقفل المجموعة؟', 'اللي ما كملش هيتسجل «ما كملش»، ويقدر ياخد شهادته بعدين لو كمّل.', 'اقفلها', function () { a.send('closeBatch', { id: id }, 'اتقفلت'); }); }, 'lock')) : null, m('لو اسم فيه غلط، دوس عليه وصححه قبل ما تطلّعها', 'center')]);
+    return { title: 'الشهادات', sub: a.bits([b.course, fin ? 'خلصت ' + all.length + ' سيشن' : 'لسه شغالة']) };
   }
 
-  /* ---------- assistant: what is waiting for her ---------- */
+  /* ---------- his decision screens ---------- */
 
-  /* Registrations from the customer's link: she checks, then accepts, sends back or closes. */
-  function signups(v) {
-    var list = d().requests.filter(function (r) { return r.kind === 'signup' && r.status === 'new'; });
-    if (list.length) v.appendChild(el('h2', { text: 'سجّلوا من اللينك، محتاجين مراجعتك (' + list.length + ')' }));
-    list.forEach(function (r) {
-      var p = r.data, text = area(p.fix, 'الرسالة');
-      var fix = el('div', {}, [field('اكتب إيه اللي ناقص، وهتتبعتله مع اللينك', text), row([btn('جهّز الرسالة', 'main', function () {
-        send('decide', { id: r.id, ok: false, fix: true, message: text.value }, 'الرسالة في المهام، ابعتها للعميل');
-      })])]);
-      fix.hidden = true;
-      v.appendChild(el('div', { 'class': 'card' }, [
-        el('div', { 'class': 'title', text: p.name_en }), meta(r.created_at), line('الموبايل', ui.ltr('+' + p.phone)), line('البلد', p.market === 'SA' ? 'السعودية' : 'مصر'),
-        line('الكورس', p.course), line('النوع', (p.delivery === 'Offline' ? 'أوفلاين' : 'أونلاين') + '، ' + p.format), line('جه منين', p.source), line('ملاحظة', p.note),
-        meta(r.lead_id ? 'العميل ده متسجل عندنا قبل كده' : 'عميل جديد'),
-        row([
-          btn('البيانات تمام، سجّله', 'main', function () { send('decide', { id: r.id, ok: true }, 'اتسجل، والرد عليه في المهام'); }),
-          btn('ناقص حاجة', '', function () { fix.hidden = false; text.focus(); }),
-          btn('اقفله', '', function () { if (window.confirm('الطلب ده مكرر أو مش جد؟ هيتقفل من غير ما يتسجل.')) send('decide', { id: r.id, ok: false }, 'اتقفل'); })
-        ]), fix
-      ]));
-    });
-  }
-
-  function todo(v) {
-    var fresh = d().requests.filter(function (r) { return r.kind === 'signup' && r.status === 'new'; }).length, calls = d().follow.length;
-    if (fresh || calls) {
-      v.appendChild(el('div', { 'class': 'card' }, [
-        fresh ? line('سجّلوا من اللينك ومستنيين مراجعتك', String(fresh)) : null, calls ? line('عملاء ميعاد متابعتهم جه', String(calls)) : null,
-        row([btn('افتح العملاء', 'main', function () { state.tab = 'customers'; a.render(); window.scrollTo(0, 0); })])
-      ]));
+  function approve(v, r, close) {
+    var p = r.data, name = r.lead_id ? a.ops.leadOf(r.lead_id).name : '', sub = 'من ' + a.her() + ' · ' + a.when(r.created_at, today());
+    var ok = function (text, more, icon) { return btn(text, 'p', function () { a.send('decide', Object.assign({ id: r.id, ok: true }, more ? more() : {}), 'تمت الموافقة', close); }, icon || 'check'); };
+    var no = function () { return btn('رجّعها', '', function () { a.ops.giveBack(r); }, 'undo'); };
+    if (r.kind === 'session' || r.kind === 'homework') {
+      a.add(v, [a.card(r.kind === 'session' ? [a.kv('حضر', p.present + ' من ' + p.total), a.kv('ما حضروش', p.away.length ? p.away.join('، ') : 'محدش')] : a.kv('وصل من', p.names.join('، '))), btns(ok('موافق'), no())]);
+      return { title: KINDS[r.kind], sub: a.bits([named(p.title), sub]) };
     }
-    d().batches.forEach(function (b) {
-      if (b.status !== 'Planned' && b.status !== 'Running') return;
-      if (!studentsOf(b.id).some(function (s) { return s.status === 'Active'; })) return;
-      var all = sessionsOf(b.id), next = all.filter(function (s) { return s.status !== 'done'; })[0];
-      var ask = function (text, form) {
-        v.appendChild(el('div', { 'class': 'card' }, [el('div', { 'class': 'title', text: text }), line('المجموعة', ui.ltr(b.id)),
-          row([btn('سجّل', 'main', function () { open(form); })])]));
-      };
-      if (next && next.date <= d().today && !waiting('session', next.id)) ask('حضور سيشن ' + next.no + '، ' + dayText(next.date), { kind: 'session', sessionId: next.id });
-      all.forEach(function (s) {
-        if (s.status === 'done' && !s.recording && !waiting('recording', s.id)) ask('لينك تسجيل سيشن ' + s.no, { kind: 'recording', sessionId: s.id });
-      });
-    });
+    if (r.kind === 'recording') {
+      var texts = p.messages.map(function (x) { return [x.title, filler(x.text)]; });
+      a.add(v, [el('a', { href: p.link, target: '_blank', rel: 'noopener', 'class': 'btn' }, [ic('eye', 20), 'افتح التسجيل']), texts.map(function (x) { return [div('lbl', x[0]), x[1]]; }), m('لو مش عايز رسالة تتبعت، امسح نصها'), btns(ok('موافق', function () { return { messages: texts.map(function (x) { return x[1].get(); }) }; }), no())]);
+      return { title: 'لينك تسجيل', sub: a.bits([named(p.title), sub]) };
+    }
+    var text = filler(p.message);
+    if (r.kind === 'project') {
+      var said = '', box = div('stack', [div('lbl', 'رسالة الطالب (تقدر تعدّلها)'), text]), pair = div('row', [['accepted', 'اتقبل', 'check'], ['changes', 'محتاج تعديل', 'edit']].map(function (x) {
+        return el('button', { type: 'button', 'class': 'choice', 'aria-pressed': 'false', click: function () { said = x[0]; state.dirty = true; [].forEach.call(pair.children, function (q, i) { q.setAttribute('aria-pressed', String((i ? 'changes' : 'accepted') === said)); }); text.set(said === 'changes' ? p.fix : p.message); box.hidden = false; } }, [ic(x[2], 28, 2.6), x[1]]);
+      }));
+      box.hidden = true;
+      a.add(v, [a.card(a.rail(['وصل', 'قرارك', 'الشهادة'], 1)), p.file ? el('a', { href: p.file.url, target: '_blank', rel: 'noopener', 'class': 'white row', style: 'text-decoration:none' }, [ic('file', 32), div('grow', [t(a.ltr(p.file.name)), m('محفوظ في فولدر المجموعة')]), tag('افتح')]) : a.note('file', 'من غير ملف مرفوع. لو اتبعت قبل كده هتلاقيه في فولدر المجموعة.'),
+        p.note ? div('bubble', 'ملاحظة ' + a.her() + ': «' + p.note + '»') : null, div('lbl', 'قرارك'), pair, box, btns(ok('أكّد القرار', function () { return { result: said, message: text.get() }; }), no()), a.card(li(ic('cert', 26), 'بعد القبول', 'يبقى جاهز للشهادة لو مفيش حاجة ناقصة'), 'flat')]);
+      return { title: 'مشروع تخرج', sub: a.bits([named(p.title), sub]) };
+    }
+    if (r.kind === 'withdraw') {
+      /* p.late comes from the server: the second session has started, so a refund is his exception. */
+      var over = !!p.late, warn = a.note('alert', 'السيشن التانية بدأت، فالقاعدة إن مفيش رد. لو هترد المبلغ يبقى استثناء منك، وهيتسجل كده.'), what = '', last = div('stack', [div('lbl', 'الرسالة اللي هتتبعت'), text]), opts = el('div', { 'class': 'stack', role: 'radiogroup', 'aria-label': 'قرارك' }, [['refund', 'انسحاب ورد المبلغ كامل', over ? 'استثناء: السيشن التانية بدأت' : 'الإيصالات تفضل في الملف'], ['leave', 'انسحاب من غير رد فلوس', 'يتقفل ملفه في المجموعة'], ['reply', 'رد عليه بس', 'ولسه مكمّل معانا']].map(function (x) {
+        return el('button', { type: 'button', 'class': 'card opt', role: 'radio', 'aria-checked': 'false', 'data-v': x[0], click: function () { what = x[0]; state.dirty = true; warn.hidden = !(over && what === 'refund'); [].forEach.call(opts.children, function (q) { q.setAttribute('aria-checked', String(q.getAttribute('data-v') === what)); }); text.set(what === 'refund' ? p.message : p.reply); last.hidden = false; } }, [div('check', ic('check', 18, 3.4)), div('grow', [t(x[1]), m(x[2])])]);
+      }));
+      last.hidden = warn.hidden = true;
+      a.add(v, [p.note ? div('bubble', a.her() + ' كتبت: «' + p.note + '»') : null, div('lbl', 'قرارك'), opts, warn, a.note('alert', 'القاعدة للعميل: رد المبلغ قبل بداية السيشن التانية، أو لو احنا اللي لغينا. ولو انسحب، شيله كمان من فولدر Drive.'), last,
+        btns(ok('أكّد القرار', function () { return { result: what, message: text.get(), exception: over && what === 'refund' }; }), no()), a.card(li(ic('send', 24), 'بعدها', 'الرسالة تنزل عند ' + a.her() + ' تبعتها'), 'flat')]);
+      return { title: 'طلب انسحاب', sub: a.bits([name, 'دفع ' + a.money(p.paid, p.currency)]) };
+    }
+    a.add(v, [p.over ? a.note('alert', 'المجموعة هتبقى ' + p.count + ' طالب، أكتر من المعتاد.') : null, r.kind === 'enroll' ? a.card([a.kv('المجموعة', a.ltr(p.batch_id)), a.kv('الكورس', courseOf(p.batch_id)), a.kv('هيبقى رقم', String(p.count))]) : null, div('lbl', 'الرسالة اللي هتتبعت (تقدر تعدّلها)'), text, btns(ok('موافق', function () { return { message: text.get() }; }), no()), r.kind === 'enroll' ? a.card(li(ic('idcard', 26), 'بعد الموافقة', 'كارت الـ ID بيتعمل لوحده، ويروح لـ ' + a.her() + ' تبعته'), 'flat') : null]);
+    return { title: KINDS[r.kind], sub: a.bits([named(p.title), sub]) };
   }
 
-  function certButton(id, print) {
-    return btn(print ? 'نسخة الطباعة' : 'الشهادة PDF', '', function () {
-      say('بجهز الشهادة...');
-      a.call('certificate', { id: id }).then(function (out) {
-        if (!out.ok) throw new Error(out.error);
-        return window.YCSReceipt.certificate(out.certificate, out.assets, !!print);
-      }).then(function (made) { say('الشهادة جاهزة'); ui.show(made, 'الشهادة'); }).catch(function () { say('الشهادة مااتجهزتش، جرب تاني'); });
-    });
+  function dueMessage(v, r, close) {
+    var text = filler(r.message);
+    a.add(v, [a.card(a.kv('المجموعة', a.ltr(r.batch_id))), div('lbl', 'الرسالة (تقدر تعدّلها)'), text, btns(btn('موافق', 'p', function () { a.send('remind', { id: r.id, ok: true, message: text.get() }, 'اتبعتت لـ ' + a.her(), close); }, 'check'), btn('مش محتاجينها', '', function () { a.send('remind', { id: r.id, ok: false }, 'اتشالت', close); }, 'x'))]);
+    return { title: r.title, sub: courseOf(r.batch_id) };
   }
 
-  return { KINDS: KINDS, view: view, formView: formView, approval: approval, due: due, todo: todo, signups: signups, certButton: certButton };
+  function certButton(id, print) { return btn(print ? 'نسخة الطباعة' : 'الشهادة PDF', print ? 's' : 's p', function () { a.ops.paperSheet('certificate', id, print); }, 'cert'); }
+
+  return {
+    KINDS: KINDS, ICONS: ICONS, courseOf: courseOf, named: named, courses: courses, dueWork: dueWork, running: running, approve: approve, dueMessage: dueMessage, filler: filler, sure: sure, here: here, nameOf: nameOf,
+    screens: { batches: listView, batch: batchView, student: studentView, sessionInfo: sessionInfo, session: sessionForm, homework: homeworkForm, recording: recordingForm, project: projectForm, withdraw: withdrawForm, addStudents: addStudents, message: messageForm,
+      newBatch: newBatch, moveSession: moveForm, batchPlace: placeForm, sessionCount: countForm, fixName: nameForm, certs: certsView }
+  };
 };
