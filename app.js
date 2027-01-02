@@ -159,7 +159,7 @@
     var roles = [['', 'assistant', 'مساعد العمليات', 'أول حاجة مطلوبة تبقى قدامك'], ['ceo', 'owner', 'رئيس مجلس الإدارة', 'المستني قرارك يبقى قدامك']];
     var into = function (code) { return function () { state.code = code; send('load'); }; };
     var kids = [
-      div('center', el('img', { src: 'icon-512.png', alt: 'YCS - Training', width: '178', height: '178', style: 'margin:34px auto 0;display:block' })),
+      div('center', el('img', { src: 'icon-512.png', alt: 'YCS - Training', width: '178', height: '178', style: 'margin:34px auto 0;display:block;border-radius:50%' })),
       el('h2', { 'class': 'big center', text: 'أهلا بيك' }), ui.m('شغل الفريق كله في مكان واحد', 'center')
     ];
     if (DEMO) kids.push(div('demo', 'نسخة عرض: البيانات وهمية ومفيش حاجة بتتحفظ برّه الجهاز ده'));
@@ -175,7 +175,8 @@
         send('load');
       });
     }
-    kids.push(ui.diam(), ui.card(roles.map(function (r) { return ui.li(ui.av(r[1] === 'owner' ? 'ر' : 'م', r[0] || 'her'), (DEMO ? 'شاشة ' : '') + r[2], r[3], null, DEMO ? into(r[1]) : null); }), 'flat'));
+    /* Only the local preview lists the two people: there they are the way in (owner, 2027-01-02). */
+    if (DEMO) kids.push(ui.diam(), ui.card(roles.map(function (r) { return ui.li(ui.av(r[1] === 'owner' ? 'ر' : 'م', r[0] || 'her'), 'شاشة ' + r[2], r[3], null, into(r[1])); }), 'flat'));
     app.replaceChildren(el('h1', { text: 'YCS - Training', hidden: '' }));
     ui.add(app, kids);
   }
